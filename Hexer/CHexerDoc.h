@@ -24,7 +24,6 @@ public:
 	[[nodiscard]] auto GetFileMMAPData()const -> std::byte*;
 	[[nodiscard]] auto GetFileName()const -> const std::wstring&;
 	[[nodiscard]] auto GetFriendlyName()const -> const std::wstring&;
-	[[nodiscard]] auto GetMaxVirtOffset()const -> std::uint64_t;
 	[[nodiscard]] auto GetMemPageSize()const -> DWORD;
 	[[nodiscard]] auto GetOpenMode()const -> ut::EOpenMode;
 	[[nodiscard]] auto GetProcID()const -> DWORD;

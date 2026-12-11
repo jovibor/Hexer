@@ -13,7 +13,7 @@ export module DlgLogger;
 import std;
 import Utility;
 
-export class CDlgLogger final : public CDialogEx {
+export class CDlgLogger final : public CDialogEx, LISTEX::IListExVirtual {
 public:
 	void AddLogEntry(const ut::Log::LOGINFO& stData);
 private:
@@ -23,8 +23,8 @@ private:
 	BOOL OnCommand(WPARAM wParam, LPARAM lParam)override;
 	afx_msg void OnDrawItem(int nIDCtl, LPDRAWITEMSTRUCT lpDrawItemStruct);
 	BOOL OnInitDialog()override;
+	auto OnListExGetIcon(HWND hWnd, int iItem, int iSubItem) -> std::optional<int>;
 	afx_msg void OnListGetDispInfo(NMHDR* pNMHDR, LRESULT* pResult);
-	afx_msg void OnListGetIcon(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg void OnListRClick(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg void OnMeasureItem(int nIDCtl, LPMEASUREITEMSTRUCT lpMeasureItemStruct);
 	void OnOK()override;
@@ -47,7 +47,6 @@ private:
 BEGIN_MESSAGE_MAP(CDlgLogger, CDialogEx)
 	ON_NOTIFY(LVN_GETDISPINFOW, IDC_LOGINFO_LIST, &CDlgLogger::OnListGetDispInfo)
 	ON_NOTIFY(NM_RCLICK, IDC_LOGINFO_LIST, &CDlgLogger::OnListRClick)
-	ON_NOTIFY(lex::LISTEX_MSG_GETICON, IDC_LOGINFO_LIST, &CDlgLogger::OnListGetIcon)
 	ON_WM_DRAWITEM()
 	ON_WM_MEASUREITEM()
 END_MESSAGE_MAP()
@@ -90,11 +89,6 @@ BOOL CDlgLogger::OnCommand(WPARAM wParam, LPARAM lParam) {
 }
 
 void CDlgLogger::OnDrawItem(int nIDCtl, LPDRAWITEMSTRUCT lpDrawItemStruct) {
-	if (nIDCtl == IDC_LOGINFO_LIST) {
-		m_List.DrawItem(lpDrawItemStruct);
-		return;
-	}
-
 	CDialogEx::OnDrawItem(nIDCtl, lpDrawItemStruct);
 }
 
@@ -107,6 +101,7 @@ BOOL CDlgLogger::OnInitDialog() {
 	m_List.InsertColumn(0, L"№", 0, std::lround(30 * flDPIScale));
 	m_List.InsertColumn(1, L"Time", 0, std::lround(70 * flDPIScale));
 	m_List.InsertColumn(2, L"Event", 0, std::lround(1000 * flDPIScale));
+	m_List.SetVirtual(this);
 
 	m_menuList.CreatePopupMenu();
 	m_menuList.AppendMenuW(MF_STRING, static_cast<UINT_PTR>(EMenuID::IDM_LIST_CLEARALL), L"Clear All");
@@ -126,6 +121,14 @@ BOOL CDlgLogger::OnInitDialog() {
 	}
 
 	return TRUE;
+}
+
+auto CDlgLogger::OnListExGetIcon([[maybe_unused]] HWND hWnd, int iItem, int iSubItem)->std::optional<int> {
+	if (iItem < 0 || iSubItem != 2) { //Event field.
+		return std::nullopt;
+	}
+
+	return std::to_underlying(m_vecData[iItem].eType); //Icon index in list's image list.
 }
 
 void CDlgLogger::OnListGetDispInfo(NMHDR* pNMHDR, LRESULT* /*pResult*/) {
@@ -151,15 +154,6 @@ void CDlgLogger::OnListGetDispInfo(NMHDR* pNMHDR, LRESULT* /*pResult*/) {
 	}
 }
 
-void CDlgLogger::OnListGetIcon(NMHDR* pNMHDR, LRESULT* pResult) {
-	const auto pLII = reinterpret_cast<lex::PLISTEXICONINFO>(pNMHDR);
-	if (pLII->iItem < 0 || pLII->iSubItem != 2) //Event field.
-		return;
-
-	pLII->iIconIndex = std::to_underlying(m_vecData[pLII->iItem].eType); //Icon index in list's image list.
-	*pResult = TRUE;
-}
-
 void CDlgLogger::OnListRClick(NMHDR* /*pNMHDR*/, LRESULT* /*pResult*/) {
 	POINT pt;
 	GetCursorPos(&pt);
@@ -167,11 +161,6 @@ void CDlgLogger::OnListRClick(NMHDR* /*pNMHDR*/, LRESULT* /*pResult*/) {
 }
 
 void CDlgLogger::OnMeasureItem(int nIDCtl, LPMEASUREITEMSTRUCT lpMeasureItemStruct) {
-	if (nIDCtl == IDC_LOGINFO_LIST) {
-		m_List.MeasureItem(lpMeasureItemStruct);
-		return;
-	}
-
 	CDialogEx::OnMeasureItem(nIDCtl, lpMeasureItemStruct);
 }
 

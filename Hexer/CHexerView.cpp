@@ -185,8 +185,8 @@ void CHexerView::HexCtrlSetData(bool fAdjust) {
 	const auto pDoc = GetDocument();
 	const auto fMutable = pDoc->IsDataAccessRW();
 	GetHexCtrl()->SetData({ .spnData { pDoc->GetFileMMAPData(), pDoc->GetDataSize() },
-		.pHexVirtData { pDoc->GetIHexVirtData() }, .ullMaxVirtOffset { pDoc->GetMaxVirtOffset() },
-		.dwCacheSize { pDoc->GetCacheSize() }, .fMutable { fMutable } }, fAdjust);
+		.pHexVirtData { pDoc->GetIHexVirtData() }, .dwCacheSize { pDoc->GetCacheSize() },
+		.fMutable { fMutable }, .fAdjust { fAdjust } });
 }
 
 void CHexerView::HexCtrlUpdateIcons() {

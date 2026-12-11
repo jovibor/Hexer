@@ -18,7 +18,7 @@ import Utility;
 
 //CDlgOpenDisk.
 
-class CDlgOpenDrive final : public CDialogEx {
+class CDlgOpenDrive final : public CDialogEx, LISTEX::IListExVirtual {
 	struct DEVICE_DRIVE {
 		std::wstring  wstrDrivePath;
 		std::wstring  wstrFriendlyName;
@@ -33,8 +33,8 @@ private:
 	void OnCancel()override;
 	void OnDrawItem(int nIDCtl, LPDRAWITEMSTRUCT lpDrawItemStruct);
 	BOOL OnInitDialog()override;
+	auto OnListExGetColors(HWND hWnd, int iItem, int iSubItem) -> std::optional<LISTEX::LISTEXCOLOR> override;
 	afx_msg void OnListDblClick(NMHDR* pNMHDR, LRESULT* pResult);
-	afx_msg void OnListGetColor(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg void OnListItemChanged(NMHDR* pNMHDR, LRESULT* pResult);
 	void OnMeasureItem(int nIDCtl, LPMEASUREITEMSTRUCT lpMeasureItemStruct);
 	void OnOK()override;
@@ -47,7 +47,6 @@ private:
 BEGIN_MESSAGE_MAP(CDlgOpenDrive, CDialogEx)
 	ON_NOTIFY(NM_DBLCLK, IDC_OPENDRIVE_LIST, &CDlgOpenDrive::OnListDblClick)
 	ON_NOTIFY(LVN_ITEMCHANGED, IDC_OPENDRIVE_LIST, &CDlgOpenDrive::OnListItemChanged)
-	ON_NOTIFY(lex::LISTEX_MSG_GETCOLOR, IDC_OPENDRIVE_LIST, &CDlgOpenDrive::OnListGetColor)
 	ON_WM_DRAWITEM()
 	ON_WM_MEASUREITEM()
 END_MESSAGE_MAP()
@@ -91,6 +90,7 @@ BOOL CDlgOpenDrive::OnInitDialog() {
 	m_List.InsertColumn(1, L"Size", 0, std::lround(70 * flDPIScale));
 	m_List.InsertColumn(2, L"Path", 0, std::lround(120 * flDPIScale));
 	m_List.InsertColumn(3, L"Bus Type", 0, std::lround(100 * flDPIScale));
+	m_List.SetVirtual(this);
 
 	auto vecDrives = GetDeviceDrives();
 	std::ranges::sort(vecDrives, { }, &DEVICE_DRIVE::wstrDrivePath);
@@ -110,6 +110,18 @@ BOOL CDlgOpenDrive::OnInitDialog() {
 	return TRUE;
 }
 
+auto CDlgOpenDrive::OnListExGetColors([[maybe_unused]] HWND hWnd, int iItem, int iSubItem)->std::optional<LISTEX::LISTEXCOLOR> {
+	if (iSubItem == 1) { //Size column.
+		LVITEMW lvi { .mask { LVIF_PARAM }, .iItem { iItem } };
+		m_List.GetItem(&lvi);
+		if (lvi.lParam == 0) {
+			return LISTEX::LISTEXCOLOR { RGB(250, 250, 250), RGB(250, 0, 0) };
+		}
+	}
+
+	return std::nullopt;
+}
+
 void CDlgOpenDrive::OnCancel() {
 	static_cast<CDialogEx*>(GetParent())->EndDialog(IDCANCEL);
 }
@@ -118,17 +130,6 @@ void CDlgOpenDrive::OnListDblClick(NMHDR* pNMHDR, LRESULT* /*pResult*/) {
 	if (const auto* const pNMI = reinterpret_cast<LPNMITEMACTIVATE>(pNMHDR);
 		pNMI->iItem >= 0 && pNMI->iSubItem >= 0) {
 		OnOK();
-	}
-}
-
-void CDlgOpenDrive::OnListGetColor(NMHDR* pNMHDR, LRESULT* /*pResult*/) {
-	const auto pLCI = reinterpret_cast<lex::PLISTEXCOLORINFO>(pNMHDR);
-	if (pLCI->iSubItem == 1) { //Size column.
-		LVITEMW lvi { .mask { LVIF_PARAM }, .iItem { pLCI->iItem } };
-		m_List.GetItem(&lvi);
-		if (lvi.lParam == 0) {
-			pLCI->stClr = { RGB(250, 250, 250), RGB(250, 0, 0) };
-		}
 	}
 }
 
@@ -222,7 +223,7 @@ auto CDlgOpenDrive::GetDeviceDrives()->std::vector<DEVICE_DRIVE> {
 
 //CDlgOpenVolume.
 
-class CDlgOpenVolume final : public CDialogEx {
+class CDlgOpenVolume final : public CDialogEx, LISTEX::IListExVirtual {
 	struct DEVICE_VOLUME {
 		std::wstring  wstrVolumePath;
 		std::wstring  wstrMountPoint;
@@ -240,8 +241,8 @@ private:
 	void OnCancel()override;
 	afx_msg void OnDrawItem(int nIDCtl, LPDRAWITEMSTRUCT lpDrawItemStruct);
 	BOOL OnInitDialog()override;
+	auto OnListExGetColors(HWND hWnd, int iItem, int iSubItem) -> std::optional<LISTEX::LISTEXCOLOR> override;
 	afx_msg void OnListDblClick(NMHDR* pNMHDR, LRESULT* pResult);
-	afx_msg void OnListGetColor(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg void OnListItemChanged(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg void OnMeasureItem(int nIDCtl, LPMEASUREITEMSTRUCT lpMeasureItemStruct);
 	void OnOK()override;
@@ -254,7 +255,6 @@ private:
 BEGIN_MESSAGE_MAP(CDlgOpenVolume, CDialogEx)
 	ON_NOTIFY(NM_DBLCLK, IDC_OPENVOLUME_LIST, &CDlgOpenVolume::OnListDblClick)
 	ON_NOTIFY(LVN_ITEMCHANGED, IDC_OPENVOLUME_LIST, &CDlgOpenVolume::OnListItemChanged)
-	ON_NOTIFY(lex::LISTEX_MSG_GETCOLOR, IDC_OPENVOLUME_LIST, &CDlgOpenVolume::OnListGetColor)
 	ON_WM_DRAWITEM()
 	ON_WM_MEASUREITEM()
 END_MESSAGE_MAP()
@@ -291,11 +291,6 @@ void CDlgOpenVolume::OnCancel() {
 }
 
 void CDlgOpenVolume::OnDrawItem(int nIDCtl, LPDRAWITEMSTRUCT lpDrawItemStruct) {
-	if (nIDCtl == IDC_OPENVOLUME_LIST) {
-		m_List.DrawItem(lpDrawItemStruct);
-		return;
-	}
-
 	CDialogEx::OnDrawItem(nIDCtl, lpDrawItemStruct);
 }
 
@@ -317,6 +312,7 @@ BOOL CDlgOpenVolume::OnInitDialog() {
 	m_List.InsertColumn(4, L"Drive Type", 0, std::lround(80 * flDPIScale));
 	m_List.InsertColumn(5, L"File System", 0, std::lround(80 * flDPIScale));
 	m_List.InsertColumn(6, L"Volume Path", 0, std::lround(300 * flDPIScale));
+	m_List.SetVirtual(this);
 
 	auto vecVolumes = GetDeviceVolumes();
 	const auto rngTail = std::ranges::partition(vecVolumes, [](const DEVICE_VOLUME& ref) { return !ref.wstrMountPoint.empty(); });
@@ -342,21 +338,22 @@ BOOL CDlgOpenVolume::OnInitDialog() {
 	return TRUE;
 }
 
+auto CDlgOpenVolume::OnListExGetColors([[maybe_unused]] HWND hWnd, int iItem, int iSubItem)->std::optional<LISTEX::LISTEXCOLOR> {
+	if (iSubItem == 3) { //Size column.
+		LVITEMW lvi { .mask { LVIF_PARAM }, .iItem { iItem } };
+		m_List.GetItem(&lvi);
+		if (lvi.lParam == 0) {
+			return LISTEX::LISTEXCOLOR { RGB(250, 250, 250), RGB(250, 0, 0) };
+		}
+	}
+
+	return std::nullopt;
+}
+
 void CDlgOpenVolume::OnListDblClick(NMHDR* pNMHDR, LRESULT* /*pResult*/) {
 	if (const auto* const pNMI = reinterpret_cast<LPNMITEMACTIVATE>(pNMHDR);
 		pNMI->iItem >= 0 && pNMI->iSubItem >= 0) {
 		OnOK();
-	}
-}
-
-void CDlgOpenVolume::OnListGetColor(NMHDR* pNMHDR, LRESULT* /*pResult*/) {
-	const auto pLCI = reinterpret_cast<lex::PLISTEXCOLORINFO>(pNMHDR);
-	if (pLCI->iSubItem == 3) { //Size column.
-		LVITEMW lvi { .mask { LVIF_PARAM }, .iItem { pLCI->iItem } };
-		m_List.GetItem(&lvi);
-		if (lvi.lParam == 0) {
-			pLCI->stClr = { RGB(250, 250, 250), RGB(250, 0, 0) };
-		}
 	}
 }
 
@@ -365,11 +362,6 @@ void CDlgOpenVolume::OnListItemChanged(NMHDR* /*pNMHDR*/, LRESULT* /*pResult*/) 
 }
 
 void CDlgOpenVolume::OnMeasureItem(int nIDCtl, LPMEASUREITEMSTRUCT lpMeasureItemStruct) {
-	if (nIDCtl == IDC_OPENVOLUME_LIST) {
-		m_List.MeasureItem(lpMeasureItemStruct);
-		return;
-	}
-
 	CDialogEx::OnMeasureItem(nIDCtl, lpMeasureItemStruct);
 }
 
@@ -578,11 +570,6 @@ auto CDlgOpenDevice::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)->HBRUSH {
 }
 
 void CDlgOpenDrive::OnDrawItem(int nIDCtl, LPDRAWITEMSTRUCT lpDrawItemStruct) {
-	if (nIDCtl == IDC_OPENDRIVE_LIST) {
-		m_List.DrawItem(lpDrawItemStruct);
-		return;
-	}
-
 	CDialogEx::OnDrawItem(nIDCtl, lpDrawItemStruct);
 }
 
@@ -648,11 +635,6 @@ BOOL CDlgOpenDevice::OnInitDialog() {
 }
 
 void CDlgOpenDrive::OnMeasureItem(int nIDCtl, LPMEASUREITEMSTRUCT lpMeasureItemStruct) {
-	if (nIDCtl == IDC_OPENDRIVE_LIST) {
-		m_List.MeasureItem(lpMeasureItemStruct);
-		return;
-	}
-
 	CDialogEx::OnMeasureItem(nIDCtl, lpMeasureItemStruct);
 }
 

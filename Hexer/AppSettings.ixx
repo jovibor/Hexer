@@ -358,7 +358,7 @@ public:
 	[[nodiscard]] bool RFLIsEmpty()const;
 	void RFLRemoveFromList(const ut::DATAOPEN& dos);
 	void RFLUpdateMenuIcons(HBITMAP hBMPFile, HBITMAP hBMPDevice, HBITMAP hBMPProcess);
-	void SaveBkms(std::wstring_view wsvFileName, HEXCTRL::SpanHexBkm spnBkm);
+	void SaveBkms(std::wstring_view wsvFileName, HEXCTRL::SpanCHexBkm spnBkm);
 	void SaveLastOpenFiles(SpnDataOpen spnDataOpen);
 	void SaveSettings();
 	void SaveTemplApplied(std::wstring_view wsvFileName, const HEXCTRL::VecHexTemplatesApplied& spnApplied);
@@ -382,7 +382,7 @@ private:
 	[[nodiscard]] static auto DBLoadLastOpenFiles(sqlite3* pDB) -> VecDataOpen;
 	[[nodiscard]] static auto DBLoadTemplApliedForFileID(sqlite3* pDB, std::int64_t i64FileID) -> HEXCTRL::VecHexTemplatesApplied;
 	[[nodiscard]] static auto DBOpenDB(const wchar_t* pwszPathDB) -> uptr_sqlite;
-	static void DBSaveBkmForFileID(sqlite3* pDB, std::int64_t i64FileID, HEXCTRL::SpanHexBkm spnHexBkm);
+	static void DBSaveBkmForFileID(sqlite3* pDB, std::int64_t i64FileID, HEXCTRL::SpanCHexBkm spnHexBkm);
 	static void DBSaveHexCtrlSettings(sqlite3* pDB, const HEXCTRLSETTINGS& sett);
 	static void DBSaveLastOpenFiles(sqlite3* pDB, SpnDataOpen spnDataOpen);
 	static void DBSaveTemplAppliedForFileID(sqlite3* pDB, std::int64_t i64FileID, const HEXCTRL::VecHexTemplatesApplied& vecApplied);
@@ -735,7 +735,7 @@ void CAppSettings::RFLUpdateMenuIcons(HBITMAP hBMPFile, HBITMAP hBMPDevice, HBIT
 	m_stRFL.UpdateMenuIcons(hBMPFile, hBMPDevice, hBMPProcess);
 }
 
-void CAppSettings::SaveBkms(std::wstring_view wsvFileName, HEXCTRL::SpanHexBkm spnBkm) {
+void CAppSettings::SaveBkms(std::wstring_view wsvFileName, HEXCTRL::SpanCHexBkm spnBkm) {
 	const auto pDB = GetSQLiteDB();
 	const auto i64FileID = DBGetFileIDByName(pDB, wsvFileName);
 	DBSaveBkmForFileID(pDB, i64FileID, spnBkm);
@@ -1136,7 +1136,7 @@ auto CAppSettings::DBOpenDB(const wchar_t* pwszPathDB)->uptr_sqlite {
 	return uptr_sqlite(pDB);
 }
 
-void CAppSettings::DBSaveBkmForFileID(sqlite3* pDB, std::int64_t i64FileID, HEXCTRL::SpanHexBkm spnBkm) {
+void CAppSettings::DBSaveBkmForFileID(sqlite3* pDB, std::int64_t i64FileID, HEXCTRL::SpanCHexBkm spnBkm) {
 	//Remove all existing records for given FileID.
 	const auto sqlDelete = std::format(L"DELETE FROM Bookmarks WHERE FileID = '{}'", i64FileID);
 	uptr_stmt pSTMT;

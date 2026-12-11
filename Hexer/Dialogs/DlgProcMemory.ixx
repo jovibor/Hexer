@@ -15,7 +15,7 @@ export module DlgProcMemory;
 import std;
 import Utility;
 
-export class CDlgProcMemory final : public CDialogEx {
+export class CDlgProcMemory final : public CDialogEx, LISTEX::IListExVirtual {
 public:
 	CDlgProcMemory(CWnd* pParent = nullptr) : CDialogEx(IDD_PROCMEMORY, pParent) { }
 	void Init(HEXCTRL::IHexCtrl* pHexCtrl, const std::vector<MEMORY_BASIC_INFORMATION>& vec);
@@ -23,8 +23,8 @@ private:
 	void DoDataExchange(CDataExchange* pDX)override;
 	afx_msg void OnDrawItem(int nIDCtl, LPDRAWITEMSTRUCT lpDrawItemStruct);
 	BOOL OnInitDialog()override;
+	auto OnListExGetColors(HWND hWnd, int iItem, int iSubItem) -> std::optional<LISTEX::LISTEXCOLOR> override;
 	afx_msg void OnListProcMemoryColumnClick(NMHDR* pNMHDR, LRESULT* pResult);
-	afx_msg void OnListProcMemoryGetColor(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg void OnListProcMemoryGetDispInfo(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg void OnListProcMemoryItemChanged(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg void OnMeasureItem(int nIDCtl, LPMEASUREITEMSTRUCT lpMeasureItemStruct);
@@ -38,7 +38,6 @@ private:
 
 BEGIN_MESSAGE_MAP(CDlgProcMemory, CDialogEx)
 	ON_NOTIFY(LVN_GETDISPINFOW, IDC_PROCMEMORY_LIST, &CDlgProcMemory::OnListProcMemoryGetDispInfo)
-	ON_NOTIFY(lex::LISTEX_MSG_GETCOLOR, IDC_PROCMEMORY_LIST, &CDlgProcMemory::OnListProcMemoryGetColor)
 	ON_NOTIFY(LVN_ITEMCHANGED, IDC_PROCMEMORY_LIST, &CDlgProcMemory::OnListProcMemoryItemChanged)
 	ON_WM_MEASUREITEM()
 	ON_WM_DRAWITEM()
@@ -54,11 +53,6 @@ void CDlgProcMemory::DoDataExchange(CDataExchange* pDX) {
 }
 
 void CDlgProcMemory::OnDrawItem(int nIDCtl, LPDRAWITEMSTRUCT lpDrawItemStruct) {
-	if (nIDCtl == IDC_PROCMEMORY_LIST) {
-		m_pListProcMem.DrawItem(lpDrawItemStruct);
-		return;
-	}
-
 	CDialogEx::OnDrawItem(nIDCtl, lpDrawItemStruct);
 }
 
@@ -75,12 +69,24 @@ BOOL CDlgProcMemory::OnInitDialog() {
 	m_pListProcMem.InsertColumn(2, L"Protection", LVCFMT_CENTER, std::lround(180 * flDPIScale));
 	m_pListProcMem.InsertColumn(3, L"Type", LVCFMT_CENTER, std::lround(100 * flDPIScale));
 	m_pListProcMem.SetItemCountEx(static_cast<int>(m_pVecProcMemory->size()));
+	m_pListProcMem.SetVirtual(this);
 
 	const auto hIcon = AfxGetApp()->LoadIconW(IDR_HEXER_FRAME);
 	SetIcon(hIcon, TRUE);
 	SetIcon(hIcon, FALSE);
 
 	return TRUE;
+}
+
+auto CDlgProcMemory::OnListExGetColors([[maybe_unused]] HWND hWnd, int iItem, int iSubItem)->std::optional<LISTEX::LISTEXCOLOR> {
+	if (iSubItem == 2) { //Protection.
+		constexpr DWORD dwWritable = PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+		if ((*m_pVecProcMemory)[iItem].Protect & dwWritable) {
+			return LISTEX::LISTEXCOLOR { RGB(80, 200, 80), RGB(250, 250, 250) };
+		}
+	}
+
+	return std::nullopt;
 }
 
 void CDlgProcMemory::OnListProcMemoryColumnClick(NMHDR* /*pNMHDR*/, LRESULT* /*pResult*/) { }
@@ -92,19 +98,9 @@ void CDlgProcMemory::OnListProcMemoryItemChanged(NMHDR* pNMHDR, LRESULT* /*pResu
 	if (iItem < 0 || iSubItem < 0 || !(pNMI->uNewState & LVIS_SELECTED))
 		return;
 
-	const auto ullOffset = m_pHexCtrl->GetOffset(reinterpret_cast<ULONGLONG>((*m_pVecProcMemory)[iItem].BaseAddress), false);
+	const auto ullOffset = *m_pHexCtrl->MapVirtualToFlat(reinterpret_cast<ULONGLONG>((*m_pVecProcMemory)[iItem].BaseAddress));
 	m_pHexCtrl->SetCaretPos(ullOffset, true, false);
 	m_pHexCtrl->GoToOffset(ullOffset, -1);
-}
-
-void CDlgProcMemory::OnListProcMemoryGetColor(NMHDR* pNMHDR, LRESULT* /*pResult*/) {
-	const auto pLCI = reinterpret_cast<lex::PLISTEXCOLORINFO>(pNMHDR);
-	if (pLCI->iSubItem == 2) { //Protection.
-		constexpr DWORD dwWritable = PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
-		if ((*m_pVecProcMemory)[pLCI->iItem].Protect & dwWritable) {
-			pLCI->stClr = { RGB(80, 200, 80), RGB(250, 250, 250) };
-		}
-	}
 }
 
 void CDlgProcMemory::OnListProcMemoryGetDispInfo(NMHDR* pNMHDR, LRESULT* /*pResult*/) {
@@ -174,11 +170,6 @@ void CDlgProcMemory::OnListProcMemoryGetDispInfo(NMHDR* pNMHDR, LRESULT* /*pResu
 }
 
 void CDlgProcMemory::OnMeasureItem(int nIDCtl, LPMEASUREITEMSTRUCT lpMeasureItemStruct) {
-	if (nIDCtl == IDC_PROCMEMORY_LIST) {
-		m_pListProcMem.MeasureItem(lpMeasureItemStruct);
-		return;
-	}
-
 	CDialogEx::OnMeasureItem(nIDCtl, lpMeasureItemStruct);
 }
 

@@ -70,10 +70,6 @@ auto CHexerDoc::GetFriendlyName()const->const std::wstring& {
 	return m_dos.wstrFriendlyName;
 }
 
-auto CHexerDoc::GetMaxVirtOffset()const->std::uint64_t {
-	return m_stDataLoader.GetMaxVirtOffset();
-}
-
 auto CHexerDoc::GetMemPageSize()const->DWORD {
 	return m_stDataLoader.GetMemPageSize();
 }

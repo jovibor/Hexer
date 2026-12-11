@@ -26,7 +26,6 @@ public:
 	[[nodiscard]] auto GetDataIOMode()const -> ut::EDataIOMode;
 	[[nodiscard]] auto GetFileMMAPData()const -> std::byte*;
 	[[nodiscard]] auto GetFileName()const -> const std::wstring&;
-	[[nodiscard]] auto GetMaxVirtOffset()const -> std::uint64_t;
 	[[nodiscard]] auto GetMemPageSize()const -> DWORD;
 	[[nodiscard]] auto GetOpenMode()const -> ut::EOpenMode;
 	[[nodiscard]] auto GetProcID()const -> DWORD;
@@ -56,18 +55,19 @@ private:
 	[[nodiscard]] bool IsModified()const;
 	void LogLastError(std::wstring_view wsvSource, DWORD dwErr = 0)const;
 	[[nodiscard]] auto NewFile() -> std::expected<void, DWORD>;
-	void OnHexGetData(HEXCTRL::HEXDATAINFO& hdi)override;
-	void OnHexGetOffset(HEXCTRL::HEXDATAINFO& hdi, bool fGetVirt)override;
-	void OnHexSetData(const HEXCTRL::HEXDATAINFO& hdi)override;
+	auto OnHexGetData(HWND hWnd, HEXCTRL::HEXSPAN hs) -> HEXCTRL::SpanByte override;
+	[[nodiscard]] virtual auto OnHexMapFlatToVirtual(HWND, std::uint64_t u64OffsetFlat) -> std::optional<std::uint64_t>;
+	[[nodiscard]] virtual auto OnHexMapVirtualToFlat(HWND, std::uint64_t u64OffsetVirt) -> std::optional<std::uint64_t>;
+	void OnHexSetData(HWND, HEXCTRL::HEXSPAN, HEXCTRL::SpanCByte)override;
 	[[nodiscard]] auto OpenDevice() -> std::expected<void, DWORD>;
 	[[nodiscard]] auto OpenFile() -> std::expected<void, DWORD>;
 	[[nodiscard]] auto OpenProcess() -> std::expected<void, DWORD>;
-	[[nodiscard]] auto ReadFileData(const HEXCTRL::HEXDATAINFO& hdi) -> HEXCTRL::SpanByte;
-	[[nodiscard]] auto ReadProcData(const HEXCTRL::HEXDATAINFO& hdi) -> HEXCTRL::SpanByte;
+	[[nodiscard]] auto ReadFileData(HEXCTRL::HEXSPAN hs) -> HEXCTRL::SpanByte;
+	[[nodiscard]] auto ReadProcData(HEXCTRL::HEXSPAN hs) -> HEXCTRL::SpanByte;
 	void ResetCache();
-	void WriteDeviceData(const HEXCTRL::HEXDATAINFO& hdi);
-	void WriteFileData(const HEXCTRL::HEXDATAINFO& hdi);
-	void WriteProcData(const HEXCTRL::HEXDATAINFO& hdi);
+	void WriteDeviceData(HEXCTRL::HEXSPAN hs);
+	void WriteFileData(HEXCTRL::HEXSPAN hs);
+	void WriteProcData(HEXCTRL::HEXSPAN hs, HEXCTRL::SpanCByte spnData);
 	[[nodiscard]] static constexpr auto GetInternalCacheSize() -> DWORD; //The real cache size used internally.
 	[[nodiscard]] static constexpr auto GetFileSizeForDASAFE() -> DWORD; //Maximum file size for ACCESS_RWSAFE.
 private:
@@ -81,7 +81,6 @@ private:
 	LARGE_INTEGER m_stDataSize { };
 	std::uint64_t m_ullOffsetCurr { };    //Offset of the data that is currently in the cache.
 	std::uint64_t m_ullSizeCurr { };      //Size of the data that is currently in the cache.
-	std::uint64_t m_ullMaxVirtOffset { }; //Maximum virtual address of a process.
 	DWORD m_dwPageSize { };        //System Virtual page size.
 	DWORD m_dwDeviceAlign { 1 };   //Alignment that the offset and the size must be aligned on, for the ReadFile on Device.
 	ut::DATAACCESS m_stDAC;        //Current data access mode.
@@ -188,7 +187,6 @@ void CDataLoader::Close() {
 	m_ullOffsetCurr = 0;
 	m_ullSizeCurr = 0;
 	m_dwDeviceAlign = 1;
-	m_ullMaxVirtOffset = 0;
 	m_fDataMutable = false;
 	m_fModified = false;
 	m_fCacheZeroed = false;
@@ -212,10 +210,6 @@ auto CDataLoader::GetFileMMAPData()const->std::byte* {
 
 auto CDataLoader::GetFileName()const->const std::wstring& {
 	return m_wstrFileName;
-}
-
-auto CDataLoader::GetMaxVirtOffset()const->std::uint64_t {
-	return m_ullMaxVirtOffset;
 }
 
 auto CDataLoader::GetMemPageSize()const->DWORD {
@@ -498,72 +492,80 @@ auto CDataLoader::NewFile()->std::expected<void, DWORD> {
 	return { };
 }
 
-void CDataLoader::OnHexGetData(HEXCTRL::HEXDATAINFO& hdi) {
+auto CDataLoader::OnHexGetData([[maybe_unused]] HWND hWnd, HEXCTRL::HEXSPAN hs) -> HEXCTRL::SpanByte {
 	using enum ut::EOpenMode;
 	switch (m_dos.eOpenMode) {
 	case OPEN_PROC:
-		hdi.spnData = ReadProcData(hdi);
-		break;
+		return ReadProcData(hs);
 	case OPEN_FILE:
 	case OPEN_DRIVE:
 	case OPEN_VOLUME:
 	case OPEN_PATH:
 	case NEW_FILE:
-		hdi.spnData = ReadFileData(hdi);
-		break;
+		return ReadFileData(hs);
 	default:
 		break;
 	}
+
+	return { };
 }
 
-void CDataLoader::OnHexGetOffset(HEXCTRL::HEXDATAINFO& hdi, bool fGetVirt) {
-	if (!IsProcess()) //Virtual address space only for processes.
-		return;
+auto CDataLoader::OnHexMapFlatToVirtual([[maybe_unused]] HWND, std::uint64_t u64OffsetFlat) -> std::optional<std::uint64_t> {
+	if (!IsProcess()) { //Virtual address space only for processes.
+		return std::nullopt;
+	}
 
-	const auto ullOffset = hdi.stHexSpan.ullOffset;
 	std::uint64_t u64RegsTotalSize { }; //Regions total size.
-	if (fGetVirt) {
-		const auto it = std::find_if(m_vecProcMemory.begin(), m_vecProcMemory.end(),
-		[ullOffset, &u64RegsTotalSize](const MEMORY_BASIC_INFORMATION& ref) mutable {
-			u64RegsTotalSize += ref.RegionSize;
-			return ullOffset < u64RegsTotalSize; });
+	const auto it = std::find_if(m_vecProcMemory.begin(), m_vecProcMemory.end(),
+	[u64OffsetFlat, &u64RegsTotalSize](const MEMORY_BASIC_INFORMATION& ref) mutable {
+		u64RegsTotalSize += ref.RegionSize;
+		return u64OffsetFlat < u64RegsTotalSize; });
 
-		if (it != m_vecProcMemory.end()) {
-			const auto ullOffsetFromRegionBegin = ullOffset - (u64RegsTotalSize - it->RegionSize);
-			hdi.stHexSpan.ullOffset = reinterpret_cast<ULONGLONG>(it->BaseAddress) + ullOffsetFromRegionBegin;
-		}
+	if (it != m_vecProcMemory.end()) {
+		const auto ullOffsetFromRegionBegin = u64OffsetFlat - (u64RegsTotalSize - it->RegionSize);
+		return reinterpret_cast<ULONGLONG>(it->BaseAddress) + ullOffsetFromRegionBegin;
 	}
-	else {
-		const auto it = std::find_if(m_vecProcMemory.begin(), m_vecProcMemory.end(),
-			[ullOffset, &u64RegsTotalSize](const MEMORY_BASIC_INFORMATION& ref) mutable {
-				if (ullOffset >= reinterpret_cast<ULONGLONG>(ref.BaseAddress)
-					&& ullOffset < (reinterpret_cast<ULONGLONG>(ref.BaseAddress) + ref.RegionSize)) {
-					return true;
-				}
 
-				u64RegsTotalSize += ref.RegionSize;
-				return false; });
-
-		if (it != m_vecProcMemory.end()) {
-			hdi.stHexSpan.ullOffset = u64RegsTotalSize + (ullOffset - reinterpret_cast<ULONGLONG>(it->BaseAddress));
-		}
-	}
+	return std::nullopt;
 }
 
-void CDataLoader::OnHexSetData(const HEXCTRL::HEXDATAINFO& hdi) {
+auto CDataLoader::OnHexMapVirtualToFlat(HWND, std::uint64_t u64OffsetVirt) -> std::optional<std::uint64_t> {
+	if (!IsProcess()) { //Virtual address space only for processes.
+		return std::nullopt;
+	}
+
+	std::uint64_t u64RegsTotalSize { }; //Regions total size.
+	const auto it = std::find_if(m_vecProcMemory.begin(), m_vecProcMemory.end(),
+		[u64OffsetVirt, &u64RegsTotalSize](const MEMORY_BASIC_INFORMATION& ref) mutable {
+			if (u64OffsetVirt >= reinterpret_cast<ULONGLONG>(ref.BaseAddress)
+				&& u64OffsetVirt < (reinterpret_cast<ULONGLONG>(ref.BaseAddress) + ref.RegionSize)) {
+				return true;
+			}
+
+			u64RegsTotalSize += ref.RegionSize;
+			return false; });
+
+	if (it != m_vecProcMemory.end()) {
+		return u64RegsTotalSize + (u64OffsetVirt - reinterpret_cast<ULONGLONG>(it->BaseAddress));
+	}
+
+	return std::nullopt;
+}
+
+void CDataLoader::OnHexSetData(HWND, HEXCTRL::HEXSPAN hs, HEXCTRL::SpanCByte spnData) {
 	using enum ut::EOpenMode;
 	switch (m_dos.eOpenMode) {
 	case OPEN_DRIVE:
 	case OPEN_VOLUME:
 	case OPEN_PATH:
-		WriteDeviceData(hdi);
+		WriteDeviceData(hs);
 		break;
 	case OPEN_FILE:
 	case NEW_FILE:
-		WriteFileData(hdi);
+		WriteFileData(hs);
 		break;
 	case OPEN_PROC:
-		WriteProcData(hdi);
+		WriteProcData(hs, spnData);
 		break;
 	default:
 		break;
@@ -656,7 +658,6 @@ auto CDataLoader::OpenProcess()->std::expected<void, DWORD> {
 		pMemCurr = reinterpret_cast<const std::byte*>(mbi.BaseAddress) + mbi.RegionSize;
 
 		if (mbi.State == MEM_COMMIT && !(mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD))) {
-			m_ullMaxVirtOffset = reinterpret_cast<std::uint64_t>(pMemCurr) - 1;
 			m_vecProcMemory.emplace_back(mbi);
 		}
 	}
@@ -671,9 +672,9 @@ auto CDataLoader::OpenProcess()->std::expected<void, DWORD> {
 	return { };
 }
 
-auto CDataLoader::ReadFileData(const HEXCTRL::HEXDATAINFO& hdi)->HEXCTRL::SpanByte {
-	const auto ullOffset { hdi.stHexSpan.ullOffset };
-	const auto ullSize { hdi.stHexSpan.ullSize };
+auto CDataLoader::ReadFileData(HEXCTRL::HEXSPAN hs)->HEXCTRL::SpanByte {
+	const auto ullOffset { hs.ullOffset };
+	const auto ullSize { hs.ullSize };
 	assert(ullOffset + ullSize <= GetDataSize());
 	assert(ullSize <= GetCacheSize());
 	if (ullOffset + ullSize > GetDataSize()) { //Overflow check.
@@ -713,9 +714,9 @@ auto CDataLoader::ReadFileData(const HEXCTRL::HEXDATAINFO& hdi)->HEXCTRL::SpanBy
 	return { m_pCache.get() + ullOffsetRemainder, ullSizeAligned - ullOffsetRemainder };
 }
 
-auto CDataLoader::ReadProcData(const HEXCTRL::HEXDATAINFO& hdi)->HEXCTRL::SpanByte {
-	const auto ullOffset { hdi.stHexSpan.ullOffset };
-	const auto ullSize { hdi.stHexSpan.ullSize };
+auto CDataLoader::ReadProcData(HEXCTRL::HEXSPAN hs)->HEXCTRL::SpanByte {
+	const auto ullOffset { hs.ullOffset };
+	const auto ullSize { hs.ullSize };
 	assert(ullOffset + ullSize <= GetDataSize());
 	assert(ullSize <= GetCacheSize());
 	if (ullOffset + ullSize > GetDataSize()) { //Overflow check.
@@ -791,9 +792,9 @@ void CDataLoader::ResetCache() {
 	m_ullSizeCurr = 0;
 }
 
-void CDataLoader::WriteDeviceData(const HEXCTRL::HEXDATAINFO& hdi) {
-	const auto ullOffsetOrig { hdi.stHexSpan.ullOffset };
-	const auto ullSizeOrig { hdi.stHexSpan.ullSize };
+void CDataLoader::WriteDeviceData(HEXCTRL::HEXSPAN hs) {
+	const auto ullOffsetOrig { hs.ullOffset };
+	const auto ullSizeOrig { hs.ullSize };
 	assert(ullOffsetOrig >= m_ullOffsetCurr);
 	assert(ullSizeOrig <= m_ullSizeCurr);
 
@@ -818,14 +819,14 @@ void CDataLoader::WriteDeviceData(const HEXCTRL::HEXDATAINFO& hdi) {
 	}
 }
 
-void CDataLoader::WriteFileData(const HEXCTRL::HEXDATAINFO& hdi) {
+void CDataLoader::WriteFileData(HEXCTRL::HEXSPAN hs) {
 	if (!IsDataIOImmediate()) {
 		m_fModified = true;
 		return;
 	}
 
-	const auto ullOffsetOrig { hdi.stHexSpan.ullOffset };
-	const auto ullSizeOrig { hdi.stHexSpan.ullSize };
+	const auto ullOffsetOrig { hs.ullOffset };
+	const auto ullSizeOrig { hs.ullSize };
 	assert(ullOffsetOrig >= m_ullOffsetCurr);
 	assert(ullSizeOrig <= m_ullSizeCurr);
 	const auto ullOffsetFromCache = ullOffsetOrig - m_ullOffsetCurr;
@@ -843,11 +844,11 @@ void CDataLoader::WriteFileData(const HEXCTRL::HEXDATAINFO& hdi) {
 	}
 }
 
-void CDataLoader::WriteProcData(const HEXCTRL::HEXDATAINFO& hdi) {
+void CDataLoader::WriteProcData(HEXCTRL::HEXSPAN hs, HEXCTRL::SpanCByte spnData) {
 	const std::byte* pMemCurr { nullptr };
-	const auto pData { hdi.spnData.data() };
-	const auto ullOffset { hdi.stHexSpan.ullOffset };
-	auto ullSizeRemain { hdi.stHexSpan.ullSize };
+	const auto pData { spnData.data() };
+	const auto ullOffset { hs.ullOffset };
+	auto ullSizeRemain { hs.ullSize };
 	assert(ullOffset >= m_ullOffsetCurr);
 	assert(ullSizeRemain <= m_ullSizeCurr);
 

@@ -16,7 +16,7 @@ export module DlgOpenProcess;
 import std;
 import Utility;
 
-export class CDlgOpenProcess final : public CDialogEx {
+export class CDlgOpenProcess final : public CDialogEx, LISTEX::IListExVirtual {
 public:
 	struct PROCDATA;
 	struct MODULEDATA;
@@ -30,6 +30,7 @@ private:
 	afx_msg auto OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor) -> HBRUSH;
 	afx_msg void OnDrawItem(int nIDCtl, LPDRAWITEMSTRUCT lpDrawItemStruct);
 	BOOL OnInitDialog()override;
+	auto OnListExGetTooltips(HWND hWnd, int iItem, int iSubItem) -> std::optional<LISTEX::LISTEXTOOLTIPS> override;
 	afx_msg void OnLButtonDown(UINT nFlags, CPoint point);
 	afx_msg void OnLButtonUp(UINT nFlags, CPoint point);
 	afx_msg void OnListModulesColumnClick(NMHDR* pNMHDR, LRESULT* pResult);
@@ -78,7 +79,6 @@ BEGIN_MESSAGE_MAP(CDlgOpenProcess, CDialogEx)
 	ON_NOTIFY(LVN_GETDISPINFOW, IDC_OPENPROCESS_LIST_MODULES, &CDlgOpenProcess::OnListModulesGetDispInfo)
 	ON_NOTIFY(NM_DBLCLK, IDC_OPENPROCESS_LIST_MODULES, &CDlgOpenProcess::OnListModulesDblClick)
 	ON_NOTIFY(LVN_GETDISPINFOW, IDC_OPENPROCESS_LIST_PROCS, &CDlgOpenProcess::OnListProcsGetDispInfo)
-	ON_NOTIFY(lex::LISTEX_MSG_GETTOOLTIP, IDC_OPENPROCESS_LIST_PROCS, &CDlgOpenProcess::OnListProcsGetTooltip)
 	ON_NOTIFY(NM_DBLCLK, IDC_OPENPROCESS_LIST_PROCS, &CDlgOpenProcess::OnListProcsDblClick)
 	ON_NOTIFY(LVN_ITEMCHANGED, IDC_OPENPROCESS_LIST_PROCS, &CDlgOpenProcess::OnListProcsItemChanged)
 	ON_WM_CTLCOLOR()
@@ -90,6 +90,7 @@ BEGIN_MESSAGE_MAP(CDlgOpenProcess, CDialogEx)
 END_MESSAGE_MAP()
 
 CDlgOpenProcess::CDlgOpenProcess(CWnd* pParent) : CDialogEx(IDD_OPENPROCESS, pParent) { }
+
 CDlgOpenProcess::~CDlgOpenProcess() { }
 
 auto CDlgOpenProcess::GetOpenData()const->const std::vector<ut::DATAOPEN>& {
@@ -147,15 +148,6 @@ auto CDlgOpenProcess::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)->HBRUSH {
 }
 
 void CDlgOpenProcess::OnDrawItem(int nIDCtl, LPDRAWITEMSTRUCT lpDrawItemStruct) {
-	if (nIDCtl == IDC_OPENPROCESS_LIST_PROCS) {
-		m_ListProcs.DrawItem(lpDrawItemStruct);
-		return;
-	}
-	else if (nIDCtl == IDC_OPENPROCESS_LIST_MODULES) {
-		m_ListModules.DrawItem(lpDrawItemStruct);
-		return;
-	}
-
 	CDialogEx::OnDrawItem(nIDCtl, lpDrawItemStruct);
 }
 
@@ -172,12 +164,14 @@ BOOL CDlgOpenProcess::OnInitDialog() {
 	m_ListProcs.InsertColumn(2, L"Process ID", 0, std::lround(70 * flDPIScale));
 	m_ListProcs.InsertColumn(3, L"Working Set", 0, std::lround(90 * flDPIScale));
 	m_ListProcs.SetColumnSortMode(0, false);
+	m_ListProcs.SetVirtual(this);
 
 	m_ListModules.CreateDialogCtrl(IDC_OPENPROCESS_LIST_MODULES, m_hWnd);
 	m_ListModules.SetExtendedStyle(LVS_EX_HEADERDRAGDROP | LVS_EX_FULLROWSELECT);
 	m_ListModules.SetSortable(true);
 	m_ListModules.InsertColumn(0, L"Module Name", 0, std::lround(150 * flDPIScale));
 	m_ListModules.InsertColumn(1, L"Working Set", 0, std::lround(90 * flDPIScale));
+	m_ListModules.SetVirtual(this);
 
 	const auto hIcon = AfxGetApp()->LoadIconW(IDR_HEXER_FRAME);
 	SetIcon(hIcon, TRUE);
@@ -187,6 +181,29 @@ BOOL CDlgOpenProcess::OnInitDialog() {
 	EnableDynamicLayoutHelper(true);
 
 	return TRUE;
+}
+
+auto CDlgOpenProcess::OnListExGetTooltips(HWND hWnd, int iItem, int iSubItem) -> std::optional<LISTEX::LISTEXTOOLTIPS> {
+	if (hWnd != m_ListProcs) {
+		return std::nullopt;
+	}
+
+	if (iItem < 0 || iSubItem != 1) { //First column.
+		return std::nullopt;
+	}
+
+	const auto hProc = ::OpenProcess(PROCESS_ALL_ACCESS, FALSE, m_vecProcs[iItem].dwProcID);
+	if (hProc == nullptr) {
+		return std::nullopt;
+	}
+
+	m_wstrTTProcPath.resize_and_overwrite(MAX_PATH, [hProc](wchar_t* pData, std::size_t sSize) {
+		DWORD dwSize { static_cast<DWORD>(sSize) };
+		const auto ret = ::QueryFullProcessImageNameW(hProc, 0, pData, &dwSize);
+		return ret ? dwSize : 0; });
+	::CloseHandle(hProc);
+
+	return LISTEX::LISTEXTOOLTIPS { .wsvText { m_wstrTTProcPath.data() } };
 }
 
 void CDlgOpenProcess::OnLButtonDown(UINT nFlags, CPoint point) {
@@ -346,36 +363,7 @@ void CDlgOpenProcess::OnListProcsGetDispInfo(NMHDR* pNMHDR, LRESULT* /*pResult*/
 	}
 }
 
-void CDlgOpenProcess::OnListProcsGetTooltip(NMHDR* pNMHDR, LRESULT* /*pResult*/) {
-	const auto pTTI = reinterpret_cast<lex::LISTEXTTINFO*>(pNMHDR);
-	const auto iItem = pTTI->iItem;
-	const auto iSubItem = pTTI->iSubItem;
-	if (iItem < 0 || iSubItem != 1) //First column.
-		return;
-
-	const auto hProc = ::OpenProcess(PROCESS_ALL_ACCESS, FALSE, m_vecProcs[iItem].dwProcID);
-	if (hProc == nullptr)
-		return;
-
-	m_wstrTTProcPath.resize_and_overwrite(MAX_PATH, [hProc](wchar_t* pData, std::size_t sSize) {
-		DWORD dwSize { static_cast<DWORD>(sSize) };
-		const auto ret = ::QueryFullProcessImageNameW(hProc, 0, pData, &dwSize);
-		return ret ? dwSize : 0; });
-	::CloseHandle(hProc);
-
-	pTTI->stData.pwszText = m_wstrTTProcPath.data();
-}
-
 void CDlgOpenProcess::OnMeasureItem(int nIDCtl, LPMEASUREITEMSTRUCT lpMeasureItemStruct) {
-	if (nIDCtl == IDC_OPENPROCESS_LIST_PROCS) {
-		m_ListProcs.MeasureItem(lpMeasureItemStruct);
-		return;
-	}
-	else if (nIDCtl == IDC_OPENPROCESS_LIST_MODULES) {
-		m_ListModules.MeasureItem(lpMeasureItemStruct);
-		return;
-	}
-
 	CDialogEx::OnMeasureItem(nIDCtl, lpMeasureItemStruct);
 }
 
