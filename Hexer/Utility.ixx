@@ -28,41 +28,41 @@ export namespace ut {
 	constexpr auto HEXER_VERSION_MINOR = 4;
 	constexpr auto HEXER_VERSION_PATCH = 0;
 
-	constexpr UINT g_arrPanes[] { IDC_PANE_DATAINFO, IDC_PANE_BKMMGR, IDC_PANE_DATAINTERP, IDC_PANE_TEMPLMGR, IDC_PANE_LOGGER };
-
-	template<typename TCom> requires requires(TCom* pTCom) { pTCom->AddRef(); pTCom->Release(); }
+	template<typename TCom> requires requires(TCom* pTCom, const IID& iid, void** ppv) {
+		pTCom->QueryInterface(iid, ppv); pTCom->AddRef(); pTCom->Release();
+	}
 	class comptr {
 	public:
-		comptr() = default;
-		comptr(TCom* pTCom) : m_pTCom(pTCom) { }
-		comptr(const comptr<TCom>& rhs) : m_pTCom(rhs.get()) { safe_addref(); }
-		~comptr() { safe_release(); }
-		operator TCom*()const { return get(); }
-		operator TCom**() { return get_addr(); }
-		operator IUnknown**() { return reinterpret_cast<IUnknown**>(get_addr()); }
-		operator void**() { return reinterpret_cast<void**>(get_addr()); }
-		auto operator->()const->TCom* { return get(); }
-		auto operator=(const comptr<TCom>& rhs)->comptr& {
-			if (this != &rhs) {
-				safe_release();	m_pTCom = rhs.get(); safe_addref();
-			}
+		comptr()noexcept = default;
+		comptr(TCom* pTCom)noexcept : m_pTCom(pTCom) { }
+		comptr(const comptr<TCom>& rhs)noexcept : m_pTCom(rhs.get()) { safe_addref(); }
+		comptr(comptr&& rhs) noexcept : m_pTCom(std::exchange(rhs.m_pTCom, nullptr)) { }
+		~comptr()noexcept { safe_release(); }
+		[[nodiscard]] operator TCom*()const noexcept { return get(); }
+		[[nodiscard]] operator TCom**()noexcept { return get_addr(); }
+		[[nodiscard]] operator IUnknown**()noexcept { return reinterpret_cast<IUnknown**>(get_addr()); }
+		[[nodiscard]] operator void**()noexcept { return reinterpret_cast<void**>(get_addr()); }
+		[[nodiscard]] auto operator->()const noexcept->TCom* { return get(); }
+		auto operator=(const comptr<TCom>& rhs)noexcept->comptr& {
+			if (this != &rhs) { rhs.safe_addref(); safe_release(); m_pTCom = rhs.get(); }
 			return *this;
 		}
-		auto operator=(TCom* pRHS)->comptr& {
-			if (get() != pRHS) {
-				if (get() != nullptr) { get()->Release(); }
-				m_pTCom = pRHS;
-			}
+		auto operator=(TCom* pRHS)noexcept->comptr& {
+			if (get() != pRHS) { safe_release(); m_pTCom = pRHS; }
 			return *this;
 		}
-		[[nodiscard]] bool operator==(const comptr<TCom>& rhs)const { return get() == rhs.get(); }
-		[[nodiscard]] bool operator==(const TCom* pRHS)const { return get() == pRHS; }
-		[[nodiscard]] explicit operator bool() { return get() != nullptr; }
-		[[nodiscard]] explicit operator bool()const { return get() != nullptr; }
-		[[nodiscard]] auto get()const -> TCom* { return m_pTCom; }
-		[[nodiscard]] auto get_addr() -> TCom** { return &m_pTCom; }
-		void safe_release() { if (get() != nullptr) { get()->Release(); m_pTCom = nullptr; } }
-		void safe_addref() { if (get() != nullptr) { get()->AddRef(); } }
+		auto operator=(comptr&& rhs)noexcept->comptr& {
+			if (this != &rhs) { safe_release();	m_pTCom = std::exchange(rhs.m_pTCom, nullptr); }
+			return *this;
+		}
+		[[nodiscard]] bool operator==(const comptr<TCom>& rhs)const noexcept { return get() == rhs.get(); }
+		[[nodiscard]] bool operator==(const TCom* pRHS)const noexcept { return get() == pRHS; }
+		[[nodiscard]] explicit operator bool()const noexcept { return get() != nullptr; }
+		[[nodiscard]] bool operator!()const noexcept { return get() == nullptr; }
+		[[nodiscard]] auto get()const noexcept -> TCom* { return m_pTCom; }
+		[[nodiscard]] auto get_addr()noexcept -> TCom** { assert(m_pTCom == nullptr); return &m_pTCom; }
+		void safe_release()noexcept { if (get() != nullptr) { std::exchange(m_pTCom, nullptr)->Release(); } }
+		void safe_addref()const noexcept { if (get() != nullptr) { get()->AddRef(); } }
 	private:
 		TCom* m_pTCom { };
 	};
@@ -157,14 +157,12 @@ export namespace ut {
 	}
 
 	[[nodiscard]] auto HICONFromHBITMAP(HBITMAP hBmp) -> HICON {
-		BITMAP bmp;
+		BITMAP bmp { };
 		::GetObjectW(hBmp, sizeof(BITMAP), &bmp);
-		const auto hDCScreen = ::GetDC(nullptr);
-		const auto hbmMask = ::CreateCompatibleBitmap(hDCScreen, bmp.bmWidth, bmp.bmHeight);
+		const auto hbmMask = ::CreateBitmap(bmp.bmWidth, bmp.bmHeight, 1, 1, nullptr);
 		ICONINFO ii { .fIcon { TRUE }, .hbmMask { hbmMask }, .hbmColor { hBmp } };
 		const auto hIcon = ::CreateIconIndirect(&ii);
 		::DeleteObject(hbmMask);
-		::ReleaseDC(nullptr, hDCScreen);
 
 		return hIcon;
 	}
@@ -230,8 +228,8 @@ export namespace ut {
 		return wstrDBPath;
 	}
 
-	[[nodiscard]] constexpr auto GetEHexWndFromPaneID(UINT uPaneID) -> std::optional<HEXCTRL::EHexWnd> {
-		switch (uPaneID) {
+	[[nodiscard]] constexpr auto GetEHexWndFromPaneID(UINT u32PaneID) -> std::optional<HEXCTRL::EHexWnd> {
+		switch (u32PaneID) {
 		case IDC_PANE_BKMMGR:
 			return HEXCTRL::EHexWnd::DLG_BKMMGR;
 		case IDC_PANE_DATAINTERP:

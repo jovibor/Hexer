@@ -21,8 +21,8 @@ public:
 	void AddLogEntry(const ut::Log::LOGINFO& stData);
 	[[nodiscard]] int& GetChildFramesCount();
 	[[nodiscard]] bool IsAppClosing()const;
-	[[nodiscard]] bool IsPaneVisible(UINT uPaneID); //Is Pane visible even if pane's window itself is tabbed and hidden atm (not active).
-	[[nodiscard]] bool IsPaneActive(UINT uPaneID);  //Is Pane itself visible atm.
+	[[nodiscard]] bool IsPaneVisible(UINT u32PaneID); //Is Pane visible even if pane's window itself is tabbed and hidden atm (not active).
+	[[nodiscard]] bool IsPaneActive(UINT u32PaneID);  //Is Pane itself visible atm.
 	BOOL LoadFrame(UINT nIDResource, DWORD dwDefaultStyle = WS_OVERLAPPEDWINDOW | FWS_ADDTOTITLE,
 		CWnd* pParentWnd = nullptr, CCreateContext* pContext = nullptr)override;
 	void OnChildFrameActivate();
@@ -30,9 +30,10 @@ public:
 	void OnChildFrameDisactivate();
 	void OnChildFrameOpenFirst();   //When the first child frame is opened.
 	BOOL PreTranslateMessage(MSG* pMsg)override;
-	void ShowPane(UINT uPaneID, bool fShow, bool fActivate);
+	void ShowPane(UINT u32PaneID, bool fShow, bool fActivate);
 	void UpdatePaneFileInfo();
 protected:
+	bool EnsurePaneCreated(UINT u32PaneID);
 	[[nodiscard]] auto GetDlgDataBkmMgr() -> std::uint64_t;
 	[[nodiscard]] auto GetDlgDataDataInterp() -> std::uint64_t;
 	[[nodiscard]] auto GetDlgDataModify() -> std::uint64_t;
@@ -41,9 +42,9 @@ protected:
 	[[nodiscard]] auto GetHexCtrl() -> HEXCTRL::IHexCtrl*;
 	[[nodiscard]] auto GetHexCtrlDlgData(HEXCTRL::EHexWnd eWnd) -> std::uint64_t;
 	[[nodiscard]] auto GetHexerView() -> CHexerView*;
-	[[nodiscard]] auto GetHWNDForPane(UINT uPaneID) -> HWND;
+	[[nodiscard]] auto GetHWNDForPane(UINT u32PaneID) -> HWND;
 	[[nodiscard]] auto GetPanesMap() -> const std::unordered_map<UINT, CHexerDockablePane*>&;
-	[[nodiscard]] auto GetPtrFromPaneID(UINT uPaneID) -> CHexerDockablePane*;
+	[[nodiscard]] auto GetPtrFromPaneID(UINT u32PaneID) -> CHexerDockablePane*;
 	[[nodiscard]] bool HasChildFrame();
 	void HideAllPanes();
 	afx_msg auto OnAddLogEntry(WPARAM wParam, LPARAM lParam) -> LRESULT;
@@ -65,7 +66,7 @@ protected:
 	afx_msg void OnViewRangePanes(UINT uMenuID);
 	BOOL PreCreateWindow(CREATESTRUCT& cs)override;
 	void SaveHexCtrlSettings();
-	void SavePaneData(UINT uPaneID);
+	void SavePaneData(UINT u32PaneID);
 	void SavePanesSettings();
 	void UpdateIconsForDPI(); //Update toolbar and menu icons and toolbar size.
 	DECLARE_DYNAMIC(CMainFrame);

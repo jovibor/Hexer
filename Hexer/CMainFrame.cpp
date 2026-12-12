@@ -46,12 +46,14 @@ bool CMainFrame::IsAppClosing()const {
 	return m_fClosing;
 }
 
-bool CMainFrame::IsPaneActive(UINT uPaneID) {
-	return GetPtrFromPaneID(uPaneID)->IsPaneVisible();
+bool CMainFrame::IsPaneActive(UINT u32PaneID) {
+	const auto pPane = GetPtrFromPaneID(u32PaneID);
+	return pPane != nullptr && ::IsWindow(pPane->m_hWnd) && pPane->IsPaneVisible();
 }
 
-bool CMainFrame::IsPaneVisible(UINT uPaneID) {
-	return GetPtrFromPaneID(uPaneID)->IsVisible();
+bool CMainFrame::IsPaneVisible(UINT u32PaneID) {
+	const auto pPane = GetPtrFromPaneID(u32PaneID);
+	return pPane != nullptr && ::IsWindow(pPane->m_hWnd) && pPane->IsVisible();
 }
 
 void CMainFrame::OnChildFrameActivate() {
@@ -64,9 +66,9 @@ void CMainFrame::OnChildFrameActivate() {
 	//Docking Panes that are combined in a tab group also send this message to the CMainFrame window.
 
 	//Setting Panes' HWND according to the current active ChildFrame.
-	for (auto uPaneID : ut::g_arrPanes) {
-		if (IsPaneVisible(uPaneID)) {
-			ShowPane(uPaneID, true, IsPaneActive(uPaneID));
+	for (auto u32PaneID : CAppSettings::GetPaneIDs()) {
+		if (IsPaneVisible(u32PaneID)) {
+			ShowPane(u32PaneID, true, IsPaneActive(u32PaneID));
 		}
 	}
 }
@@ -90,28 +92,42 @@ void CMainFrame::OnChildFrameOpenFirst() {
 		return;
 	}
 
-	for (auto id : ut::g_arrPanes) {
-		if (const auto ps = theApp.GetAppSettings().GetPaneStatus(id); ps.fVisible) {
-			ShowPane(id, true, ps.fActive);
+	UINT uActivePaneID { };
+	for (const auto id : CAppSettings::GetPaneIDs()) {
+		if (const auto pPS = theApp.GetAppSettings().GetPaneSettings(id); pPS != nullptr && pPS->fVisible) {
+			ShowPane(id, true, false);
+			if (pPS->fActive) {
+				uActivePaneID = id;
+			}
 		}
+	}
+
+	if (uActivePaneID != 0) {
+		ShowPane(uActivePaneID, true, true);
 	}
 }
 
-void CMainFrame::ShowPane(UINT uPaneID, bool fShow, bool fActivate) {
-	const auto pPane = GetPtrFromPaneID(uPaneID);
+void CMainFrame::ShowPane(UINT u32PaneID, bool fShow, bool fActivate) {
+	const auto pPane = GetPtrFromPaneID(u32PaneID);
 	if (pPane == nullptr)
 		return;
 
 	if (fShow) {
-		if (const auto hWndForPane = GetHWNDForPane(uPaneID); hWndForPane != nullptr) {
+		if (!EnsurePaneCreated(u32PaneID))
+			return;
+
+		if (const auto hWndForPane = GetHWNDForPane(u32PaneID); hWndForPane != nullptr) {
 			if (const auto hWndCurr = pPane->GetNestedHWND(); hWndForPane != hWndCurr) {
 				pPane->SetNestedHWND(hWndForPane);
 			}
 		}
 
-		if (uPaneID == IDC_PANE_DATAINFO) {
+		if (u32PaneID == IDC_PANE_DATAINFO) {
 			UpdatePaneFileInfo();
 		}
+	}
+	else if (!::IsWindow(pPane->m_hWnd)) {
+		return;
 	}
 
 	pPane->ShowPane(fShow, FALSE, fActivate);
@@ -121,6 +137,93 @@ void CMainFrame::UpdatePaneFileInfo() {
 	if (const auto pHex = GetHexerView(); pHex != nullptr) {
 		m_dlgDataInfo.SetDataInfo(pHex->GetDataInfo());
 	}
+}
+
+
+//Private methods.
+
+bool CMainFrame::EnsurePaneCreated(UINT u32PaneID) {
+	const auto pPane = GetPtrFromPaneID(u32PaneID);
+	if (pPane == nullptr) {
+		return false;
+	}
+
+	if (::IsWindow(pPane->m_hWnd)) {
+		return true;
+	}
+
+	SIZE sizeDefault { };
+	DWORD dwDockAlign { };
+	std::initializer_list<UINT> arrPeers;
+
+	switch (u32PaneID) {
+	case IDC_PANE_DATAINFO:
+	case IDC_PANE_BKMMGR:
+	case IDC_PANE_DATAINTERP:
+		sizeDefault = { 200, 400 };
+		dwDockAlign = CBRS_RIGHT;
+		arrPeers = { IDC_PANE_DATAINFO, IDC_PANE_BKMMGR, IDC_PANE_DATAINTERP };
+		break;
+	case IDC_PANE_TEMPLMGR:
+	case IDC_PANE_LOGGER:
+		sizeDefault = { 400, 200 };
+		dwDockAlign = CBRS_BOTTOM;
+		arrPeers = { IDC_PANE_TEMPLMGR, IDC_PANE_LOGGER };
+		break;
+	default:
+		return false;
+	}
+
+	const auto pPS = theApp.GetAppSettings().GetPaneSettings(u32PaneID);
+	const CRect rcSaved = pPS != nullptr ? CRect(pPS->rc) : CRect();
+	const auto fFloating = pPS != nullptr && pPS->fFloating;
+
+	const CRect rcInit(0, 0,
+		rcSaved.Width() > 0 ? rcSaved.Width() : sizeDefault.cx,
+		rcSaved.Height() > 0 ? rcSaved.Height() : sizeDefault.cy);
+
+	CStringW wstrTitle;
+	wstrTitle.LoadStringW(u32PaneID);
+	if (!pPane->Create(wstrTitle, this, rcInit, TRUE, u32PaneID,
+		WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | dwDockAlign | CBRS_FLOAT_MULTI)) {
+		return false;
+	}
+
+	pPane->EnableDocking(CBRS_ALIGN_ANY);
+
+	if (fFloating && !rcSaved.IsRectEmpty()) {
+		CRect rcFloat = rcSaved;
+		if (::MonitorFromRect(&rcFloat, MONITOR_DEFAULTTONULL) == nullptr) {
+			rcFloat.MoveToXY(100, 100);
+		}
+		pPane->FloatPane(rcFloat, DM_SHOW, false);
+	}
+	else {
+		CHexerDockablePane* pAnchorPane = nullptr;
+		for (const auto uPeerID : arrPeers) {
+			if (uPeerID == u32PaneID) {
+				continue;
+			}
+			if (const auto pPeer = GetPtrFromPaneID(uPeerID); pPeer != nullptr && ::IsWindow(pPeer->m_hWnd)) {
+				if (!pPeer->IsFloating()) {
+					pAnchorPane = pPeer;
+					break;
+				}
+			}
+		}
+
+		if (pAnchorPane != nullptr) {
+			CDockablePane* pTabbedBar = nullptr;
+			pPane->AttachToTabWnd(pAnchorPane, DM_SHOW, FALSE, &pTabbedBar);
+		}
+		else {
+			DockPane(pPane);
+		}
+	}
+
+	UpdateMDITabbedBarsIcons();
+
+	return true;
 }
 
 auto CMainFrame::GetDlgDataBkmMgr()->std::uint64_t {
@@ -223,9 +326,6 @@ auto CMainFrame::GetDlgDataTemplMgr()->std::uint64_t {
 	return ullData;
 }
 
-
-//Private methods.
-
 auto CMainFrame::GetHexCtrl()->HEXCTRL::IHexCtrl* {
 	if (const auto pView = GetHexerView(); pView != nullptr) {
 		return pView->GetHexCtrl();
@@ -262,8 +362,8 @@ auto CMainFrame::GetHexerView()->CHexerView* {
 	return { };
 }
 
-auto CMainFrame::GetHWNDForPane(UINT uPaneID)->HWND {
-	switch (uPaneID) {
+auto CMainFrame::GetHWNDForPane(UINT u32PaneID)->HWND {
+	switch (u32PaneID) {
 	case IDC_PANE_DATAINFO:
 		if (!IsWindow(m_dlgDataInfo)) {
 			m_dlgDataInfo.Create(IDD_DATAINFO, this);
@@ -276,7 +376,7 @@ auto CMainFrame::GetHWNDForPane(UINT uPaneID)->HWND {
 		return m_dlgLogInfo;
 	default: //HWND for HexCtrl's Panes.
 		if (const auto pView = GetHexerView(); pView != nullptr) {
-			return pView->GetHWNDForPane(uPaneID);
+			return pView->GetHWNDForPane(u32PaneID);
 		}
 	}
 
@@ -294,9 +394,9 @@ auto CMainFrame::GetPanesMap()->const std::unordered_map<UINT, CHexerDockablePan
 	return umapPanes;
 }
 
-auto CMainFrame::GetPtrFromPaneID(UINT uPaneID)->CHexerDockablePane* {
-	if (GetPanesMap().contains(uPaneID)) {
-		return GetPanesMap().at(uPaneID);
+auto CMainFrame::GetPtrFromPaneID(UINT u32PaneID)->CHexerDockablePane* {
+	if (GetPanesMap().contains(u32PaneID)) {
+		return GetPanesMap().at(u32PaneID);
 	}
 
 	return { };
@@ -315,7 +415,12 @@ void CMainFrame::HideAllPanes() {
 }
 
 BOOL CMainFrame::LoadFrame(UINT nIDResource, DWORD dwDefaultStyle, CWnd* pParentWnd, CCreateContext* pContext) {
-	return CMDIFrameWndEx::LoadFrame(nIDResource, dwDefaultStyle, pParentWnd, pContext);
+	if (!CMDIFrameWndEx::LoadFrame(nIDResource, dwDefaultStyle, pParentWnd, pContext)) {
+		return FALSE;
+	}
+
+	UpdateIconsForDPI();
+	return TRUE;
 }
 
 auto CMainFrame::OnAddLogEntry(WPARAM /*wParam*/, LPARAM lParam)->LRESULT {
@@ -358,13 +463,25 @@ BOOL CMainFrame::OnCopyData(CWnd* pWnd, COPYDATASTRUCT* pCDS) {
 }
 
 void CMainFrame::OnClose() {
-	if (!OnBeforeClose())
+	if (!OnBeforeClose()) {
 		return;
+	}
 
 	m_fClosing = true;
-	SavePanesSettings();   //It's called either here or in the OnChildFrameCloseLast.
-	SaveHexCtrlSettings(); //It's called either here or in the OnChildFrameCloseLast.
-	HideAllPanes();        //It's called either here or in the OnChildFrameCloseLast.
+	if (HasChildFrame()) {
+		SavePanesSettings();   //It's called either here or in the OnChildFrameCloseLast.
+		SaveHexCtrlSettings(); //It's called either here or in the OnChildFrameCloseLast.
+	}
+	HideAllPanes();
+
+	//Capture main window placement before closing.
+	WINDOWPLACEMENT wp { .length { sizeof(WINDOWPLACEMENT) } };
+	if (GetWindowPlacement(&wp)) {
+		if (wp.showCmd == SW_SHOWMINIMIZED) {
+			wp.showCmd = SW_SHOWNORMAL;
+		}
+		theApp.GetAppSettings().GetGeneralSettings().MainWndPlacement = wp;
+	}
 
 	//Last Open Files.
 	std::vector<ut::DATAOPEN> vecData;
@@ -389,9 +506,9 @@ BOOL CMainFrame::OnCloseDockingPane(CDockablePane* pPane) {
 	pPane->GetWindowTextW(wstrPane);
 
 	CStringW wstrRes;
-	for (auto uPaneID : ut::g_arrPanes) {
-		if (wstrRes.LoadStringW(uPaneID); wstrRes == wstrPane) { //Cycling through all pane's names.
-			SavePaneData(uPaneID);
+	for (auto u32PaneID : CAppSettings::GetPaneIDs()) {
+		if (wstrRes.LoadStringW(u32PaneID); wstrRes == wstrPane) { //Cycling through all pane's names.
+			SavePaneData(u32PaneID);
 			break;
 		}
 	}
@@ -399,16 +516,19 @@ BOOL CMainFrame::OnCloseDockingPane(CDockablePane* pPane) {
 	return CMDIFrameWndEx::OnCloseDockingPane(pPane);
 }
 
-int CMainFrame::OnCreate(LPCREATESTRUCT lpcs) {
-	if (CMDIFrameWndEx::OnCreate(lpcs) == -1)
+auto CMainFrame::OnCreate(LPCREATESTRUCT lpcs)->int {
+	if (CMDIFrameWndEx::OnCreate(lpcs) == -1) {
 		return -1;
+	}
+
+	CMFCVisualManager::SetDefaultManager(RUNTIME_CLASS(CMFCVisualManagerVS2008));
 
 	CMDITabInfo mdiTabParams { };
-	mdiTabParams.m_style = CMFCTabCtrl::STYLE_3D_ONENOTE; // other styles available...
-	mdiTabParams.m_bActiveTabCloseButton = TRUE;          // set to FALSE to place close button at right of tab area
-	mdiTabParams.m_bTabIcons = TRUE;      //set to TRUE to enable document icons on MDI taba
-	mdiTabParams.m_bAutoColor = FALSE;    //set to FALSE to disable auto-coloring of MDI tabs
-	mdiTabParams.m_bDocumentMenu = FALSE; //enable the document menu at the right edge of the tab area
+	mdiTabParams.m_style = CMFCTabCtrl::STYLE_3D_ONENOTE;
+	mdiTabParams.m_bActiveTabCloseButton = TRUE;
+	mdiTabParams.m_bTabIcons = TRUE;
+	mdiTabParams.m_bAutoColor = FALSE;
+	mdiTabParams.m_bDocumentMenu = FALSE;
 	mdiTabParams.m_bFlatFrame = TRUE;
 	mdiTabParams.m_bEnableTabSwap = TRUE;
 	mdiTabParams.m_nTabBorderSize = 0;
@@ -421,56 +541,16 @@ int CMainFrame::OnCreate(LPCREATESTRUCT lpcs) {
 	m_wndToolBar.CreateEx(this, TBSTYLE_FLAT,
 		WS_CHILD | WS_VISIBLE | CBRS_TOP | CBRS_GRIPPER | CBRS_TOOLTIPS | CBRS_FLYBY | CBRS_SIZE_DYNAMIC);
 	m_wndToolBar.LoadToolBar(IDR_TOOLBAR_MAIN);
-	m_wndToolBar.SetWindowTextW(L"Standard"); //This text is in fact menu name.
+	m_wndToolBar.SetWindowTextW(L"Standard");
 	m_wndToolBar.EnableCustomizeButton(TRUE, IDM_TOOLBAR_CUSTOMIZE, L"Customize...");
 	m_wndToolBar.EnableDocking(CBRS_ALIGN_ANY);
 	DockPane(&m_wndToolBar);
 	UpdateIconsForDPI();
 
-	CMFCVisualManager::SetDefaultManager(RUNTIME_CLASS(CMFCVisualManagerVS2008));
-	CDockingManager::SetDockingMode(DT_SMART); //enable Visual Studio 2005 style docking window behavior
-	EnableAutoHidePanes(CBRS_ALIGN_ANY);	   //enable Visual Studio 2005 style docking window auto-hide behavior
+	CDockingManager::SetDockingMode(DT_SMART);
+	EnableAutoHidePanes(CBRS_ALIGN_ANY);
 
-	//Pane "Data Info".
-	CStringW strStr;
-	strStr.LoadStringW(IDC_PANE_DATAINFO);
-	m_paneDataInfo.Create(strStr, this, CRect(0, 0, 200, 400), TRUE, IDC_PANE_DATAINFO,
-		WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | CBRS_RIGHT | CBRS_FLOAT_MULTI);
-	m_paneDataInfo.EnableDocking(CBRS_ALIGN_ANY);
-	DockPane(&m_paneDataInfo);
-
-	//Pane "Bookmark Manager".
-	strStr.LoadStringW(IDC_PANE_BKMMGR);
-	m_paneBkmMgr.Create(strStr, this, CRect(0, 0, 200, 400), TRUE, IDC_PANE_BKMMGR,
-		WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | CBRS_RIGHT | CBRS_FLOAT_MULTI);
-	m_paneBkmMgr.EnableDocking(CBRS_ALIGN_ANY);
-	DockPane(&m_paneBkmMgr);
-
-	//Pane "Data Interpreter".
-	strStr.LoadStringW(IDC_PANE_DATAINTERP);
-	m_paneDataInterp.Create(strStr, this, CRect(0, 0, 200, 400), TRUE, IDC_PANE_DATAINTERP,
-		WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | CBRS_RIGHT | CBRS_FLOAT_MULTI);
-	m_paneDataInterp.EnableDocking(CBRS_ALIGN_ANY);
-	DockPane(&m_paneDataInterp);
-
-	//Pane "Template Manager".
-	strStr.LoadStringW(IDC_PANE_TEMPLMGR);
-	m_paneTemplMgr.Create(strStr, this, CRect(0, 0, 400, 200), TRUE, IDC_PANE_TEMPLMGR,
-		WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | CBRS_BOTTOM | CBRS_FLOAT_MULTI);
-	m_paneTemplMgr.EnableDocking(CBRS_ALIGN_ANY);
-	DockPane(&m_paneTemplMgr);
-
-	//Pane "Log Information".
-	strStr.LoadStringW(IDC_PANE_LOGGER);
-	m_paneLogInfo.Create(strStr, this, CRect(0, 0, 400, 200), TRUE, IDC_PANE_LOGGER,
-		WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | CBRS_BOTTOM | CBRS_FLOAT_MULTI);
-	m_paneLogInfo.EnableDocking(CBRS_ALIGN_ANY);
-	DockPane(&m_paneLogInfo);
-
-	UpdateMDITabbedBarsIcons();
-
-	//EnablePaneMenu(TRUE, IDM_TOOLBAR_CUSTOMIZE, L"Customize...", ID_VIEW_TOOLBAR); //MainFrame and Pane context menu.
-	CMFCToolBar::EnableQuickCustomization(); // enable quick (Alt+drag) toolbar customization
+	CMFCToolBar::EnableQuickCustomization();
 	ModifyStyle(0, FWS_PREFIXTITLE);
 
 	return 0;
@@ -562,12 +642,12 @@ void CMainFrame::OnViewCustomize() {
 }
 
 void CMainFrame::OnViewRangePanes(UINT uMenuID) {
-	const auto uPaneID = ut::GetPaneIDFromMenuID(uMenuID);
-	const auto fVisible = IsPaneVisible(uPaneID);
-	ShowPane(uPaneID, !fVisible, !fVisible);
+	const auto u32PaneID = ut::GetPaneIDFromMenuID(uMenuID);
+	const auto fVisible = IsPaneVisible(u32PaneID);
+	ShowPane(u32PaneID, !fVisible, !fVisible);
 
 	if (fVisible) { //If pane is closing then we save its data.
-		SavePaneData(uPaneID);
+		SavePaneData(u32PaneID);
 	}
 }
 
@@ -664,60 +744,93 @@ void CMainFrame::SaveHexCtrlSettings() {
 	if (pHexCtrl == nullptr)
 		return;
 
-	auto& refSett = theApp.GetAppSettings().GetHexCtrlSettings();
-	refSett.stLogFont = pHexCtrl->GetFont();
-	refSett.dwCapacity = pHexCtrl->GetCapacity();
-	refSett.dwGroupSize = pHexCtrl->GetGroupSize();
-	refSett.dwPageSize = pHexCtrl->GetPageSize();
-	refSett.dwCharsExtraSpace = pHexCtrl->GetCharsExtraSpace();
+	auto& sett = theApp.GetAppSettings().GetHexCtrlSettings();
+	sett.LogFont = pHexCtrl->GetFont();
+	sett.dwCapacity = pHexCtrl->GetCapacity();
+	sett.dwGroupSize = pHexCtrl->GetGroupSize();
+	sett.dwPageSize = pHexCtrl->GetPageSize();
+	sett.dwCharsExtraSpace = pHexCtrl->GetCharsExtraSpace();
 	const auto [dwDateFormat, wchDateSepar] = pHexCtrl->GetDateInfo();
-	refSett.dwDateFormat = dwDateFormat;
-	refSett.wchDateSepar = wchDateSepar;
-	refSett.wchUnprintable = pHexCtrl->GetUnprintableChar();
-	const auto [flRatio, fLines] = pHexCtrl->GetScrollRatio();;
-	refSett.flScrollRatio = flRatio;
-	refSett.fScrollLines = fLines;
-	refSett.fInfoBar = pHexCtrl->HasInfoBar();
-	refSett.fOffsetHex = pHexCtrl->IsOffsetAsHex();
-	refSett.stClrs = pHexCtrl->GetColors();
+	sett.dwDateFormat = dwDateFormat;
+	sett.wchDateSepar = wchDateSepar;
+	sett.wchUnprintable = pHexCtrl->GetUnprintableChar();
+	const auto [flRatio, fLines] = pHexCtrl->GetScrollRatio();
+	sett.flScrollRatio = flRatio;
+	sett.fScrollLines = fLines;
+	sett.fInfoBar = pHexCtrl->HasInfoBar();
+	sett.fOffsetHex = pHexCtrl->IsOffsetAsHex();
+	sett.HexColors = pHexCtrl->GetColors();
 }
 
-void CMainFrame::SavePaneData(UINT uPaneID) {
-	if (const auto optDlg = ut::GetEHexWndFromPaneID(uPaneID); optDlg) {
-		theApp.GetAppSettings().SetPaneData(uPaneID, GetHexCtrlDlgData(*optDlg));
+void CMainFrame::SavePaneData(UINT u32PaneID) {
+	if (const auto optDlg = ut::GetEHexWndFromPaneID(u32PaneID); optDlg) {
+		if (const auto pPS = theApp.GetAppSettings().GetPaneSettings(u32PaneID); pPS != nullptr) {
+			pPS->u64Data = GetHexCtrlDlgData(*optDlg);
+		}
 	}
 }
 
 void CMainFrame::SavePanesSettings() {
-	if (GetHexerView() == nullptr)
-		return;
+	auto& sett = theApp.GetAppSettings();
+	for (const auto u32PaneID : CAppSettings::GetPaneIDs()) {
+		const auto pPS = sett.GetPaneSettings(u32PaneID);
+		if (pPS == nullptr) {
+			continue;
+		}
 
-	for (auto uPaneID : ut::g_arrPanes) {
-		theApp.GetAppSettings().SetPaneStatus(uPaneID, IsPaneVisible(uPaneID), IsPaneActive(uPaneID));
-		if (IsPaneVisible(uPaneID)) {
-			SavePaneData(uPaneID);
+		pPS->fVisible = IsPaneVisible(u32PaneID);
+		pPS->fActive = IsPaneActive(u32PaneID);
+		if (const auto optDlg = ut::GetEHexWndFromPaneID(u32PaneID); optDlg) {
+			pPS->u64Data = GetHexCtrlDlgData(*optDlg);
+		}
+
+		if (const auto pPane = GetPtrFromPaneID(u32PaneID); pPane != nullptr && ::IsWindow(pPane->m_hWnd)) {
+			pPS->fFloating = pPane->IsFloating() != FALSE;
+			CRect rcPane;
+			if (pPS->fFloating) {
+				if (const auto pMiniFrame = pPane->GetParentMiniFrame(); pMiniFrame != nullptr && ::IsWindow(pMiniFrame->m_hWnd)) {
+					pMiniFrame->GetWindowRect(&rcPane);
+				}
+				else {
+					pPane->GetWindowRect(&rcPane);
+				}
+			}
+			else if (const auto pParentTab = pPane->GetParentTabbedPane(); pParentTab != nullptr && ::IsWindow(pParentTab->m_hWnd)) {
+				pParentTab->GetWindowRect(&rcPane);
+			}
+			else {
+				pPane->GetWindowRect(&rcPane);
+			}
+
+			if (rcPane.Width() > 0 && rcPane.Height() > 0) {
+				pPS->rc = rcPane;
+			}
 		}
 	}
 }
 
 void CMainFrame::UpdateIconsForDPI() {
-	const auto pImgTB = CMFCToolBar::GetImages();
-	pImgTB->Clear(); //Removing all images from the toolbar's image list.
-
 	constexpr auto iHeightTBBase { 23 };  //Base toolbar height at 96 DPI, in px.
 	constexpr auto iHeightImgBase { 16 }; //Base image height for toolbar and menus.
 	const auto flDPIScale = ut::GetDPIScaleForHWND(m_hWnd);
 	const auto iHeightTBCurr = std::lround(iHeightTBBase * flDPIScale);
 	const auto iHeightImg = std::lround(iHeightImgBase * flDPIScale);
+
+	CMFCToolBar::m_bDontScaleImages = TRUE;
+	const auto pImgTB = CMFCToolBar::GetImages();
+	pImgTB->Clear();
+	pImgTB->SetImageSize({ iHeightImg, iHeightImg });
 	CMFCToolBar::SetSizes({ iHeightTBCurr, iHeightTBCurr }, { iHeightImg, iHeightImg });
+	pImgTB->SmoothResize(1.0); //Reset m_sizeImageDest back to 1:1 with m_sizeImage.
 
 	auto& sett = theApp.GetAppSettings();
 	sett.RecreateCMDIcons(iHeightImg, iHeightImg);
 
-	for (int i = 0; i < m_wndToolBar.GetCount(); ++i) {
-		UINT uID;
-		UINT uStyle;
-		int iImg;
+	const auto iBtnCount = m_wndToolBar.GetCount();
+	for (int i = 0; i < iBtnCount; ++i) {
+		UINT uID { };
+		UINT uStyle { };
+		int iImg { };
 		m_wndToolBar.GetButtonInfo(i, uID, uStyle, iImg);
 		if (uID != 0) {
 			if (const auto pData = sett.GetIconDataForCmd(uID); pData != nullptr) {
@@ -729,36 +842,41 @@ void CMainFrame::UpdateIconsForDPI() {
 	const auto hBMPFileOpen = sett.GetIconDataForCmd(IDM_FILE_OPENFILE)->hBmp;
 	const auto hBMPDevice = sett.GetIconDataForCmd(IDM_FILE_OPENDEVICE)->hBmp;
 	const auto hBMPProcess = sett.GetIconDataForCmd(IDM_FILE_OPENPROCESS)->hBmp;
-	MENUITEMINFOW mii { .cbSize { sizeof(MENUITEMINFOW) }, .fMask { MIIM_BITMAP } };
-	const auto pMenu = GetMenu();
-	const auto pFileMenu = pMenu->GetSubMenu(0); //"File" sub-menu.
-	mii.hbmpItem = sett.GetIconDataForCmd(IDM_FILE_NEWFILE)->hBmp;
-	pFileMenu->SetMenuItemInfoW(0, &mii, TRUE); //"New File..." menu.
-	mii.hbmpItem = hBMPFileOpen;
-	pFileMenu->SetMenuItemInfoW(1, &mii, TRUE); //"Open File..." menu.
-	mii.hbmpItem = hBMPDevice;
-	pFileMenu->SetMenuItemInfoW(2, &mii, TRUE); //"Open Device..." menu.
-	mii.hbmpItem = hBMPProcess;
-	pFileMenu->SetMenuItemInfoW(3, &mii, TRUE); //"Open Process..." menu.
-	mii.hbmpItem = sett.GetIconDataForCmd(IDM_FILE_SAVE)->hBmp;
-	pMenu->SetMenuItemInfoW(IDM_FILE_SAVE, &mii, FALSE); //"Save" menu.
-	mii.hbmpItem = sett.GetIconDataForCmd(IDM_TOOLS_SETTINGS)->hBmp;
-	pMenu->SetMenuItemInfoW(IDM_TOOLS_SETTINGS, &mii, FALSE); //"Settings..." menu.
-	mii.hbmpItem = sett.GetIconDataForCmd(IDM_EDIT_COPYHEX)->hBmp;
-	pMenu->SetMenuItemInfoW(IDM_EDIT_COPYHEX, &mii, FALSE); //"Edit->Copy as Hex Bytes" menu.
-	mii.hbmpItem = sett.GetIconDataForCmd(IDM_EDIT_PASTEHEX)->hBmp;
-	pMenu->SetMenuItemInfoW(IDM_EDIT_PASTEHEX, &mii, FALSE); //"Edit->Paste as Hex Bytes" menu.
-	mii.hbmpItem = sett.GetIconDataForCmd(IDM_FIND_SEARCH)->hBmp;
-	pMenu->SetMenuItemInfoW(IDM_FIND_SEARCH, &mii, FALSE); //"Find->Search..." menu.
 
-	if (!sett.IsRFLInitialized()) {
-		const auto pRFLSubMenu = pFileMenu->GetSubMenu(4); //"Recent Files List" sub-menu.
-		sett.RFLInitialize(pRFLSubMenu->m_hMenu, IDM_FILE_RFL00, hBMPFileOpen, hBMPDevice, hBMPProcess);
-	}
-	else {
-		sett.RFLUpdateMenuIcons(hBMPFileOpen, hBMPDevice, hBMPProcess);
+	if (const auto pMenu = GetMenu(); pMenu != nullptr) {
+		const auto pFileMenu = pMenu->GetSubMenu(0); //"File" sub-menu.
+		MENUITEMINFOW mii { .cbSize { sizeof(MENUITEMINFOW) }, .fMask { MIIM_BITMAP } };
+
+		if (pFileMenu != nullptr) {
+			struct MenuPosIcon { UINT uPos; HBITMAP hBmp; };
+			const MenuPosIcon arrFileItems[] { { 0, sett.GetIconDataForCmd(IDM_FILE_NEWFILE)->hBmp },
+				{ 1, hBMPFileOpen }, { 2, hBMPDevice }, { 3, hBMPProcess }
+			};
+			for (const auto& item : arrFileItems) {
+				mii.hbmpItem = item.hBmp;
+				pFileMenu->SetMenuItemInfoW(item.uPos, &mii, TRUE);
+			}
+
+			if (!sett.IsRFLInitialized()) {
+				if (const auto pRFLSubMenu = pFileMenu->GetSubMenu(4); pRFLSubMenu != nullptr) {
+					sett.RFLInitialize(pRFLSubMenu->m_hMenu, IDM_FILE_RFL00, hBMPFileOpen, hBMPDevice, hBMPProcess);
+				}
+			}
+			else {
+				sett.RFLUpdateMenuIcons(hBMPFileOpen, hBMPDevice, hBMPProcess);
+			}
+		}
+
+		constexpr UINT arrCmdIDs[] { IDM_FILE_SAVE, IDM_TOOLS_SETTINGS, IDM_EDIT_COPYHEX, IDM_EDIT_PASTEHEX, IDM_FIND_SEARCH };
+		for (const auto uCmdID : arrCmdIDs) {
+			if (const auto pData = sett.GetIconDataForCmd(uCmdID); pData != nullptr) {
+				mii.hbmpItem = pData->hBmp;
+				pMenu->SetMenuItemInfoW(uCmdID, &mii, FALSE);
+			}
+		}
 	}
 
+	m_wndToolBar.AdjustSizeImmediate();
 	::DrawMenuBar(m_hWnd);
 }
 
@@ -802,24 +920,33 @@ auto CMainFrame::MDIClientProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
 }
 
 void CMainFrame::MDIClientSize(HWND hWnd, WPARAM /*wParam*/, LPARAM lParam) {
-	const auto pDC = CDC::FromHandle(::GetDC(hWnd));
-	const auto iWidthNew = LOWORD(lParam);
-	const auto flDPIScale = ut::GetDPIScaleForHWND(hWnd);
-	auto flFontSizePoints = 10.F;
-	LOGFONTW lf { .lfHeight { -std::lround(ut::FontPixelsFromPoints(flFontSizePoints) * flDPIScale) },
-		.lfPitchAndFamily { FIXED_PITCH }, .lfFaceName { L"Consolas" } };
-
-	m_fontMDIClient.DeleteObject();
-	m_fontMDIClient.CreateFontIndirectW(&lf);
-	CSize stSizeText { };
-	while (stSizeText.cx < (iWidthNew - 150)) { //Until the text size is not big enough to fill the window's width.
+	const auto iTargetWidth = static_cast<int>(LOWORD(lParam)) - 150;
+	if (iTargetWidth <= 0) {
 		m_fontMDIClient.DeleteObject();
-		flFontSizePoints += 4.F;
-		lf.lfHeight = -std::lround(ut::FontPixelsFromPoints(flFontSizePoints) * flDPIScale);
-		m_fontMDIClient.CreateFontIndirectW(&lf);
-		pDC->SelectObject(m_fontMDIClient);
-		stSizeText = pDC->GetTextExtent(ut::GetAppName().data(), static_cast<int>(ut::GetAppName().size()));
+		return;
 	}
-	::ReleaseDC(hWnd, pDC->m_hDC);
+
+	const HDC hDC = ::GetDC(hWnd);
+	if (hDC == nullptr) {
+		return;
+	}
+
+	constexpr int iRefHeight = -100; //Large reference height for accurate sub-pixel ratio.
+	LOGFONTW lf { .lfHeight = iRefHeight, .lfPitchAndFamily = FIXED_PITCH, .lfFaceName = L"Consolas" };
+	CFont fontRef;
+	fontRef.CreateFontIndirectW(&lf);
+	const auto hOldFont = ::SelectObject(hDC, fontRef.GetSafeHandle());
+	SIZE sizeRef { };
+	const auto wsvAppName = ut::GetAppName();
+	::GetTextExtentPoint32W(hDC, wsvAppName.data(), static_cast<int>(wsvAppName.size()), &sizeRef);
+	::SelectObject(hDC, hOldFont);
+	::ReleaseDC(hWnd, hDC);
+
+	if (sizeRef.cx > 0) {
+		lf.lfHeight = -std::lround((static_cast<double>(iTargetWidth) / sizeRef.cx) * -iRefHeight);
+		m_fontMDIClient.DeleteObject();
+		m_fontMDIClient.CreateFontIndirectW(&lf);
+	}
+
 	::RedrawWindow(hWnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
 }

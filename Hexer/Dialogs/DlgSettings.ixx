@@ -354,7 +354,7 @@ enum class CDlgSettingsHexCtrl::EGroup : std::uint8_t {
 
 enum class CDlgSettingsHexCtrl::EName : std::uint8_t {
 	dwCapacity, dwGroupSize, dwPageSize, wchUnprintable, wchDateSepar, wstrDateFormat, fScrollLines,
-	flScrollRatio, fInfoBar, fOffsetHex, fHexCharsCaseUpper, dwCharsExtraSpace, stLogFont,
+	flScrollRatio, fInfoBar, fOffsetHex, fHexCharsCaseUpper, dwCharsExtraSpace, LogFont,
 	clrFontCaption, clrFontHex, clrFontText, clrFontOffset, clrFontSel, clrFontDataInterp, clrFontInfoParam,
 	clrFontInfoData, clrFontCaret, clrFontBkm, clrBk, clrBkHex, clrBkText, clrBkOffset, clrBkSel, clrBkDataInterp,
 	clrBkInfoBar, clrBkCaret, clrBkCaretSel, clrBkBkm, clrLinesMain, clrLinesTempl, clrScrollBar, clrScrollThumb, clrScrollArrow
@@ -387,8 +387,8 @@ void CDlgSettingsHexCtrl::ResetToDefaults() {
 	SetPropOptValueByData(std::to_underlying(fInfoBar), refDefs.fInfoBar);
 	SetPropOptValueByData(std::to_underlying(fOffsetHex), refDefs.fOffsetHex);
 	SetPropOptValueByData(std::to_underlying(fHexCharsCaseUpper), refDefs.fHexCharsCaseUpper);
-	SetPropValueLOGFONT(std::to_underlying(stLogFont), refDefs.stLogFont);
-	const auto& refClrs = refDefs.stClrs;
+	SetPropValueLOGFONT(std::to_underlying(LogFont), refDefs.LogFont);
+	const auto& refClrs = refDefs.HexColors;
 	SetPropValueRGB(std::to_underlying(clrFontHex), refClrs.clrFontHex);
 	SetPropValueRGB(std::to_underlying(clrFontText), refClrs.clrFontText);
 	SetPropValueRGB(std::to_underlying(clrFontSel), refClrs.clrFontSel);
@@ -420,42 +420,42 @@ void CDlgSettingsHexCtrl::SaveSettings() {
 		return;
 
 	using enum EName;
-	auto& refSett = m_pAppSettings->GetHexCtrlSettings();
-	refSett.stLogFont = *GetPropValuePLOGFONT(std::to_underlying(stLogFont));
-	refSett.dwCapacity = GetPropValueDWORD(std::to_underlying(dwCapacity));
-	refSett.dwGroupSize = GetPropValueDWORD(std::to_underlying(dwGroupSize));
-	refSett.dwPageSize = GetPropValueDWORD(std::to_underlying(dwPageSize));
-	refSett.dwCharsExtraSpace = GetPropValueDWORD(std::to_underlying(dwCharsExtraSpace));
-	refSett.wchDateSepar = GetPropValueWCHAR(std::to_underlying(wchDateSepar));
-	refSett.dwDateFormat = GetPropOptDataDWORD(std::to_underlying(wstrDateFormat));
-	refSett.flScrollRatio = GetPropValueFLOAT(std::to_underlying(flScrollRatio));
-	refSett.wchUnprintable = GetPropValueWCHAR(std::to_underlying(wchUnprintable));
-	refSett.fScrollLines = GetPropOptDataDWORD(std::to_underlying(fScrollLines));
-	refSett.fInfoBar = GetPropOptDataDWORD(std::to_underlying(fInfoBar));
-	refSett.fOffsetHex = GetPropOptDataDWORD(std::to_underlying(fOffsetHex));
-	refSett.fHexCharsCaseUpper = GetPropOptDataDWORD(std::to_underlying(fHexCharsCaseUpper));
-	auto& refClrs = refSett.stClrs;
-	refClrs.clrFontHex = GetPropValueRGB(std::to_underlying(clrFontHex));
-	refClrs.clrFontText = GetPropValueRGB(std::to_underlying(clrFontText));
-	refClrs.clrFontSel = GetPropValueRGB(std::to_underlying(clrFontSel));
-	refClrs.clrFontDataInterp = GetPropValueRGB(std::to_underlying(clrFontDataInterp));
-	refClrs.clrFontCaption = GetPropValueRGB(std::to_underlying(clrFontCaption));
-	refClrs.clrFontInfoParam = GetPropValueRGB(std::to_underlying(clrFontInfoParam));
-	refClrs.clrFontInfoData = GetPropValueRGB(std::to_underlying(clrFontInfoData));
-	refClrs.clrFontCaret = GetPropValueRGB(std::to_underlying(clrFontCaret));
-	refClrs.clrFontBkm = GetPropValueRGB(std::to_underlying(clrFontBkm));
-	refClrs.clrBk = GetPropValueRGB(std::to_underlying(clrBk));
-	refClrs.clrBkSel = GetPropValueRGB(std::to_underlying(clrBkSel));
-	refClrs.clrBkDataInterp = GetPropValueRGB(std::to_underlying(clrBkDataInterp));
-	refClrs.clrBkInfoBar = GetPropValueRGB(std::to_underlying(clrBkInfoBar));
-	refClrs.clrBkCaret = GetPropValueRGB(std::to_underlying(clrBkCaret));
-	refClrs.clrBkCaretSel = GetPropValueRGB(std::to_underlying(clrBkCaretSel));
-	refClrs.clrBkBkm = GetPropValueRGB(std::to_underlying(clrBkBkm));
-	refClrs.clrLinesMain = GetPropValueRGB(std::to_underlying(clrLinesMain));
-	refClrs.clrLinesTempl = GetPropValueRGB(std::to_underlying(clrLinesTempl));
-	refClrs.clrScrollBar = GetPropValueRGB(std::to_underlying(clrScrollBar));
-	refClrs.clrScrollThumb = GetPropValueRGB(std::to_underlying(clrScrollThumb));
-	refClrs.clrScrollArrow = GetPropValueRGB(std::to_underlying(clrScrollArrow));
+	auto& sett = m_pAppSettings->GetHexCtrlSettings();
+	sett.LogFont = *GetPropValuePLOGFONT(std::to_underlying(LogFont));
+	sett.dwCapacity = GetPropValueDWORD(std::to_underlying(dwCapacity));
+	sett.dwGroupSize = GetPropValueDWORD(std::to_underlying(dwGroupSize));
+	sett.dwPageSize = GetPropValueDWORD(std::to_underlying(dwPageSize));
+	sett.dwCharsExtraSpace = GetPropValueDWORD(std::to_underlying(dwCharsExtraSpace));
+	sett.wchDateSepar = GetPropValueWCHAR(std::to_underlying(wchDateSepar));
+	sett.dwDateFormat = GetPropOptDataDWORD(std::to_underlying(wstrDateFormat));
+	sett.flScrollRatio = GetPropValueFLOAT(std::to_underlying(flScrollRatio));
+	sett.wchUnprintable = GetPropValueWCHAR(std::to_underlying(wchUnprintable));
+	sett.fScrollLines = GetPropOptDataDWORD(std::to_underlying(fScrollLines));
+	sett.fInfoBar = GetPropOptDataDWORD(std::to_underlying(fInfoBar));
+	sett.fOffsetHex = GetPropOptDataDWORD(std::to_underlying(fOffsetHex));
+	sett.fHexCharsCaseUpper = GetPropOptDataDWORD(std::to_underlying(fHexCharsCaseUpper));
+	auto& clrs = sett.HexColors;
+	clrs.clrFontHex = GetPropValueRGB(std::to_underlying(clrFontHex));
+	clrs.clrFontText = GetPropValueRGB(std::to_underlying(clrFontText));
+	clrs.clrFontSel = GetPropValueRGB(std::to_underlying(clrFontSel));
+	clrs.clrFontDataInterp = GetPropValueRGB(std::to_underlying(clrFontDataInterp));
+	clrs.clrFontCaption = GetPropValueRGB(std::to_underlying(clrFontCaption));
+	clrs.clrFontInfoParam = GetPropValueRGB(std::to_underlying(clrFontInfoParam));
+	clrs.clrFontInfoData = GetPropValueRGB(std::to_underlying(clrFontInfoData));
+	clrs.clrFontCaret = GetPropValueRGB(std::to_underlying(clrFontCaret));
+	clrs.clrFontBkm = GetPropValueRGB(std::to_underlying(clrFontBkm));
+	clrs.clrBk = GetPropValueRGB(std::to_underlying(clrBk));
+	clrs.clrBkSel = GetPropValueRGB(std::to_underlying(clrBkSel));
+	clrs.clrBkDataInterp = GetPropValueRGB(std::to_underlying(clrBkDataInterp));
+	clrs.clrBkInfoBar = GetPropValueRGB(std::to_underlying(clrBkInfoBar));
+	clrs.clrBkCaret = GetPropValueRGB(std::to_underlying(clrBkCaret));
+	clrs.clrBkCaretSel = GetPropValueRGB(std::to_underlying(clrBkCaretSel));
+	clrs.clrBkBkm = GetPropValueRGB(std::to_underlying(clrBkBkm));
+	clrs.clrLinesMain = GetPropValueRGB(std::to_underlying(clrLinesMain));
+	clrs.clrLinesTempl = GetPropValueRGB(std::to_underlying(clrLinesTempl));
+	clrs.clrScrollBar = GetPropValueRGB(std::to_underlying(clrScrollBar));
+	clrs.clrScrollThumb = GetPropValueRGB(std::to_underlying(clrScrollThumb));
+	clrs.clrScrollArrow = GetPropValueRGB(std::to_underlying(clrScrollArrow));
 	m_fModified = false;
 }
 
@@ -581,9 +581,9 @@ BOOL CDlgSettingsHexCtrl::OnInitDialog() {
 	refExtraSpace.pProp->EnableSpinControl(TRUE, 0, 10);
 	refExtraSpace.pProp->AllowEdit(TRUE);
 
-	m_vecGrid.emplace_back(new CMFCPropertyGridFontProperty(L"Font:", refSett.stLogFont,
+	m_vecGrid.emplace_back(new CMFCPropertyGridFontProperty(L"Font:", refSett.LogFont,
 		CF_EFFECTS | CF_FIXEDPITCHONLY | CF_FORCEFONTEXIST | CF_INITTOLOGFONTSTRUCT | CF_NOSIMULATIONS | CF_NOSCRIPTSEL),
-		std::to_underlying(GROUP_GENERAL), std::to_underlying(stLogFont));
+		std::to_underlying(GROUP_GENERAL), std::to_underlying(LogFont));
 
 	const auto pGeneral = new CHexerPropGridProp(L"General:");
 	for (const auto& it : m_vecGrid) {
@@ -594,56 +594,56 @@ BOOL CDlgSettingsHexCtrl::OnInitDialog() {
 	m_grid.AddProperty(pGeneral);
 
 	//HexCtrl colors.
-	const auto& refClrs = m_pAppSettings->GetHexCtrlSettings().stClrs;
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Font Caption", refClrs.clrFontCaption),
+	const auto& clrs = m_pAppSettings->GetHexCtrlSettings().HexColors;
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Font Caption", clrs.clrFontCaption),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrFontCaption));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Font Hex", refClrs.clrFontHex),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Font Hex", clrs.clrFontHex),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrFontHex));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Font Text", refClrs.clrFontText),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Font Text", clrs.clrFontText),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrFontText));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Font Offset", refClrs.clrFontOffset),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Font Offset", clrs.clrFontOffset),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrFontOffset));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Font Selection", refClrs.clrFontSel),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Font Selection", clrs.clrFontSel),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrFontSel));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Font Data Interpreter", refClrs.clrFontDataInterp),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Font Data Interpreter", clrs.clrFontDataInterp),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrFontDataInterp));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Font Info Parameters", refClrs.clrFontInfoParam),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Font Info Parameters", clrs.clrFontInfoParam),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrFontInfoParam));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Font Info Data", refClrs.clrFontInfoData),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Font Info Data", clrs.clrFontInfoData),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrFontInfoData));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Font Caret", refClrs.clrFontCaret),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Font Caret", clrs.clrFontCaret),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrFontCaret));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Font Bookmarks", refClrs.clrFontBkm),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Font Bookmarks", clrs.clrFontBkm),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrFontBkm));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Background", refClrs.clrBk),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Background", clrs.clrBk),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrBk));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Bk Hex", refClrs.clrBkHex),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Bk Hex", clrs.clrBkHex),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrBkHex));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Bk Text", refClrs.clrBkText),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Bk Text", clrs.clrBkText),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrBkText));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Bk Offset", refClrs.clrBkOffset),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Bk Offset", clrs.clrBkOffset),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrBkOffset));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Bk Selection", refClrs.clrBkSel),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Bk Selection", clrs.clrBkSel),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrBkSel));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Bk Data Interpreter", refClrs.clrBkDataInterp),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Bk Data Interpreter", clrs.clrBkDataInterp),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrBkDataInterp));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Bk Info Bar", refClrs.clrBkInfoBar),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Bk Info Bar", clrs.clrBkInfoBar),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrBkInfoBar));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Bk Caret", refClrs.clrBkCaret),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Bk Caret", clrs.clrBkCaret),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrBkCaret));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Bk Caret in Selection", refClrs.clrBkCaretSel),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Bk Caret in Selection", clrs.clrBkCaretSel),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrBkCaretSel));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Bk Bookmarks", refClrs.clrBkBkm),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Bk Bookmarks", clrs.clrBkBkm),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrBkBkm));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Lines Main", refClrs.clrLinesMain),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Lines Main", clrs.clrLinesMain),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrLinesMain));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Lines Templates", refClrs.clrLinesTempl),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Lines Templates", clrs.clrLinesTempl),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrLinesTempl));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Scroll Bar", refClrs.clrScrollBar),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Scroll Bar", clrs.clrScrollBar),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrScrollBar));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Scroll Thumb", refClrs.clrScrollThumb),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Scroll Thumb", clrs.clrScrollThumb),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrScrollThumb));
-	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Scroll Arrow", refClrs.clrScrollArrow),
+	m_vecGrid.emplace_back(new CMFCPropertyGridColorProperty(L"Scroll Arrow", clrs.clrScrollArrow),
 		std::to_underlying(GROUP_COLORS), std::to_underlying(clrScrollArrow));
 
 	const auto pColors = new CMFCPropertyGridProperty(L"Colors:");

@@ -29,6 +29,9 @@ private:
 	afx_msg void OnFileOpenProcess();
 	afx_msg void OnToolsSettings();
 	afx_msg void OnFileRFL(UINT uID);
+	BOOL LoadState(LPCTSTR lpszSectionName = nullptr, CFrameImpl* pFrameImpl = nullptr)override;
+	BOOL SaveState(LPCTSTR lpszSectionName = nullptr, CFrameImpl* pFrameImpl = nullptr)override;
+	BOOL StoreWindowPlacement(const CRect& rectNormalPosition, int nFlags, int nShowCmd)override;
 	DECLARE_MESSAGE_MAP();
 private:
 	CAppSettings m_stAppSettings;

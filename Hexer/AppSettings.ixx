@@ -290,35 +290,29 @@ public:
 	using uptr_sqlite = std::unique_ptr < sqlite3, decltype([](sqlite3* pDB) {
 		auto res = sqlite3_close(pDB);
 		assert(res == SQLITE_OK); }) > ;
-	struct PANESTATUS {
-		bool fVisible : 1{};
-		bool fActive : 1{};
-	};
 	struct PANESETTINGS {
-		std::uint64_t ullPaneDataFileInfo { };   //Pane data for the "File Info".
-		std::uint64_t ullPaneDataBkmMgr { };     //Pane data for the "Bokmark Manager".
-		std::uint64_t ullPaneDataDataInterp { }; //Pane data for the "Template Manager".
-		std::uint64_t ullPaneDataTemplMgr { };   //Pane data for the "Data Interpreter".
-		PANESTATUS    stPSFileInfo { };          //Pane status for the "File Properties".
-		PANESTATUS    stPSBkmMgr { };            //Pane status for the "Bokmark Manager".
-		PANESTATUS    stPSDataInterp { };        //Pane status for the "Data Interpreter".
-		PANESTATUS    stPSTemplMgr { };          //Pane status for the "Template Manager".
-		PANESTATUS    stPSLogInfo { };           //Pane status for the "Log Information".
+		std::uint32_t u32PaneID { };
+		std::uint64_t u64Data { };
+		RECT          rc { };
+		bool          fVisible { false };
+		bool          fActive { false };
+		bool          fFloating { false };
 	};
 	enum class EOnStartup :std::uint8_t {
 		DO_NOTHING, RESTORE_LAST_OPENED, SHOW_NEW_FILE, SHOW_OPEN_FILE, SHOW_OPEN_DEVICE, SHOW_OPEN_PROC
 	};
 	struct GENERALSETTINGS {
-		bool            fMultipleInst { }; //0-Single, 1-Multiple.
+		WINDOWPLACEMENT MainWndPlacement { .length { sizeof(WINDOWPLACEMENT) } };
 		DWORD           dwRFLSize { };
-		EOnStartup      eOnStartup { };
 		ut::DATAACCESS  stDAC { };
+		EOnStartup      eOnStartup { };
 		ut::EDataIOMode eDataIOMode { };
-		bool            fWindowsMenu { }; //1-Show, 0-Don't show.
+		bool            fMultipleInst { }; //0-Single, 1-Multiple.
+		bool            fWindowsMenu { };  //1-Show, 0-Don't show.
 	};
 	struct HEXCTRLSETTINGS {
-		LOGFONTW stLogFont { };
-		HEXCTRL::HEXCOLORS stClrs;
+		LOGFONTW LogFont { };
+		HEXCTRL::HEXCOLORS HexColors;
 		DWORD    dwCapacity { };
 		DWORD    dwDateFormat { };
 		DWORD    dwGroupSize { };
@@ -332,7 +326,23 @@ public:
 		bool     fScrollLines { };
 		bool     fInfoBar { };
 	};
-	struct ICONDATA;
+	struct ICONDATA {
+		UINT uIDCmd { };
+		UINT uIDSVG { };
+		HBITMAP hBmp { };
+		HICON hIcon { };
+		void Clear() {
+			if (hBmp != nullptr) {
+				::DeleteObject(hBmp);
+				hBmp = nullptr;
+			}
+			if (hIcon != nullptr) {
+				::DestroyIcon(hIcon);
+				hIcon = nullptr;
+			}
+		}
+	};
+
 	CAppSettings() = default;
 	CAppSettings(const CAppSettings&) = delete;
 	CAppSettings(CAppSettings&&) = delete;
@@ -340,11 +350,11 @@ public:
 	~CAppSettings() = default;
 	[[nodiscard]] auto GetGeneralSettings() -> GENERALSETTINGS&;
 	[[nodiscard]] auto GetHexCtrlSettings() -> HEXCTRLSETTINGS&;
-	[[nodiscard]] auto GetHexCtrlTemplFiles()const -> const VecHexTemplateFiles&;
-	[[nodiscard]] auto GetIconDataForCmd(UINT uCMD)const -> const ICONDATA*;
+	[[nodiscard]] auto GetPaneSettings(UINT u32PaneID) -> PANESETTINGS*;
+	[[nodiscard]] auto GetPaneSettings(UINT u32PaneID)const -> const PANESETTINGS*;
+	[[nodiscard]] auto GetHexCtrlTemplFiles() -> const VecHexTemplateFiles&;
+	[[nodiscard]] auto GetIconDataForCmd(UINT uCMD) -> ICONDATA*;
 	[[nodiscard]] auto GetLastOpenFiles()const -> VecDataOpen;
-	[[nodiscard]] auto GetPaneData(UINT uPaneID)const -> std::uint64_t;
-	[[nodiscard]] auto GetPaneStatus(UINT uPaneID)const -> PANESTATUS;
 	[[nodiscard]] auto GetSavedBkms(std::wstring_view wsvFileName)const -> VecHexBkm;
 	[[nodiscard]] auto GetSavedTemplApplied(std::wstring_view wsvFileName)const -> HEXCTRL::VecHexTemplatesApplied;
 	[[nodiscard]] bool IsRFLInitialized()const;
@@ -362,65 +372,55 @@ public:
 	void SaveLastOpenFiles(SpnDataOpen spnDataOpen);
 	void SaveSettings();
 	void SaveTemplApplied(std::wstring_view wsvFileName, const HEXCTRL::VecHexTemplatesApplied& spnApplied);
-	void SetPaneData(UINT uPaneID, std::uint64_t ullData);
-	void SetPaneStatus(UINT uPaneID, bool fVisible, bool fActive);
 	[[nodiscard]] static auto GetGeneralDefs() -> const GENERALSETTINGS&;
 	[[nodiscard]] static auto GetHexCtrlDefs() -> const HEXCTRLSETTINGS&;
+	[[nodiscard]] static constexpr auto GetPaneIDs() -> std::span<const std::uint32_t>;
 private:
 	[[nodiscard]] auto GetAppName()const -> const std::wstring&;
-	[[nodiscard]] auto GetPanesSettings() -> PANESETTINGS&;
-	[[nodiscard]] auto GetPanesSettings()const -> const PANESETTINGS&;
-	[[nodiscard]] auto GetRegBasePath()const -> const std::wstring&;
-	[[nodiscard]] auto GetRegHexCtrlSettingsPath()const -> const std::wstring&;
-	[[nodiscard]] auto GetRegSettingsPath()const -> const std::wstring&;
 	[[nodiscard]] auto GetSQLiteDB()const -> sqlite3*;
 	void LoadHexCtrlTemplates();
 	void ShowInWindowsContextMenu(bool fShow);
 	static void DBCreateTables(sqlite3* pDB);
 	[[nodiscard]] static auto DBGetFileIDByName(sqlite3* pDB, std::wstring_view wsvFileName) -> std::int64_t;
 	[[nodiscard]] static auto DBLoadBkmForFileID(sqlite3* pDB, std::int64_t i64FileID) -> VecHexBkm;
+	static void DBLoadGeneralAndPanesSettings(sqlite3* pDB, GENERALSETTINGS& gSett, std::vector<PANESETTINGS>& vecPanes);
+	static void DBLoadHexCtrlSettings(sqlite3* pDB, HEXCTRLSETTINGS& hSett);
 	[[nodiscard]] static auto DBLoadLastOpenFiles(sqlite3* pDB) -> VecDataOpen;
 	[[nodiscard]] static auto DBLoadTemplApliedForFileID(sqlite3* pDB, std::int64_t i64FileID) -> HEXCTRL::VecHexTemplatesApplied;
 	[[nodiscard]] static auto DBOpenDB(const wchar_t* pwszPathDB) -> uptr_sqlite;
 	static void DBSaveBkmForFileID(sqlite3* pDB, std::int64_t i64FileID, HEXCTRL::SpanCHexBkm spnHexBkm);
-	static void DBSaveHexCtrlSettings(sqlite3* pDB, const HEXCTRLSETTINGS& sett);
+	static void DBSaveGeneralAndPanesSettings(sqlite3* pDB, const GENERALSETTINGS& gSett, std::span<const PANESETTINGS> spnPanes);
+	static void DBSaveHexCtrlSettings(sqlite3* pDB, const HEXCTRLSETTINGS& hSett);
 	static void DBSaveLastOpenFiles(sqlite3* pDB, SpnDataOpen spnDataOpen);
 	static void DBSaveTemplAppliedForFileID(sqlite3* pDB, std::int64_t i64FileID, const HEXCTRL::VecHexTemplatesApplied& vecApplied);
-	[[nodiscard]] static auto DWORD2PaneStatus(DWORD dw) -> PANESTATUS;
-	[[nodiscard]] static auto PaneStatus2DWORD(PANESTATUS ps) -> DWORD;
 private:
-	static std::vector<ICONDATA> m_vecIconData;
+	static std::array<ICONDATA, 12> m_arrIconData;
 	CAppSettingsRFL m_stRFL;
-	PANESETTINGS m_stPaneSett;          //"Panes" settings data.
+	std::vector<PANESETTINGS> m_vecPanesSett;
 	GENERALSETTINGS m_stGeneralSett;    //"General" settings data.
 	HEXCTRLSETTINGS m_stHexCtrlSett;    //"HexCtrl" settings data.
 	VecHexTemplateFiles m_vecHexCtrlTemplFiles; //HexCtrl template files.
 	std::wstring m_wstrAppName;         //Application name for registry paths.
 	uptr_sqlite m_upSQLiteDB;           //SQLite database pointer.
+	int m_iIconWidth { };
+	int m_iIconHeight { };
 	bool m_fLoaded { false };           //LoadSettings has succeeded.
+	bool m_fTemplatesLoaded { false };  //Templates directory scanned.
 };
 
-struct CAppSettings::ICONDATA {
-	UINT uIDCmd { };
-	UINT uIDSVG { };
-	HBITMAP hBmp { };
-	HICON hIcon { };
-	void Clear()const { ::DeleteObject(hBmp); ::DestroyIcon(hIcon); }
-};
-
-std::vector<CAppSettings::ICONDATA> CAppSettings::m_vecIconData {
-	{ ICONDATA { .uIDCmd { IDM_FILE_NEWFILE }, .uIDSVG { IDR_SVG_FILE_NEW } } },
-	{ ICONDATA { .uIDCmd { IDM_FILE_OPENFILE }, .uIDSVG { IDR_SVG_FILE_OPEN } } },
-	{ ICONDATA { .uIDCmd { IDM_FILE_OPENDEVICE }, .uIDSVG { IDR_SVG_DEVICE_OPEN } } },
-	{ ICONDATA { .uIDCmd { IDM_FILE_OPENPROCESS }, .uIDSVG { IDR_SVG_PROCESS_OPEN } } },
-	{ ICONDATA { .uIDCmd { IDM_FILE_SAVE }, .uIDSVG { IDR_SVG_SAVE } } },
-	{ ICONDATA { .uIDCmd { IDM_TOOLS_SETTINGS }, .uIDSVG { IDR_SVG_SETTINGS } } },
-	{ ICONDATA { .uIDCmd { IDM_EDIT_COPYHEX }, .uIDSVG { IDR_SVG_CLPBRD_COPYHEX } } },
-	{ ICONDATA { .uIDCmd { IDM_EDIT_PASTEHEX }, .uIDSVG { IDR_SVG_CLPBRD_PASTEHEX } } },
-	{ ICONDATA { .uIDCmd { IDM_FIND_SEARCH }, .uIDSVG { IDR_SVG_SEARCH } } },
-	{ ICONDATA { .uIDCmd { IDM_VIEW_BKMMGR }, .uIDSVG { IDR_SVG_BKM } } },
-	{ ICONDATA { .uIDCmd { IDR_SVG_MODIFY }, .uIDSVG { IDR_SVG_MODIFY } } },
-	{ ICONDATA { .uIDCmd { IDR_SVG_FONTCHOOSE }, .uIDSVG { IDR_SVG_FONTCHOOSE } } }
+std::array<CAppSettings::ICONDATA, 12> CAppSettings::m_arrIconData {
+	ICONDATA { .uIDCmd { IDM_FILE_NEWFILE }, .uIDSVG { IDR_SVG_FILE_NEW } },
+	ICONDATA { .uIDCmd { IDM_FILE_OPENFILE }, .uIDSVG { IDR_SVG_FILE_OPEN } },
+	ICONDATA { .uIDCmd { IDM_FILE_OPENDEVICE }, .uIDSVG { IDR_SVG_DEVICE_OPEN } },
+	ICONDATA { .uIDCmd { IDM_FILE_OPENPROCESS }, .uIDSVG { IDR_SVG_PROCESS_OPEN } },
+	ICONDATA { .uIDCmd { IDM_FILE_SAVE }, .uIDSVG { IDR_SVG_SAVE } },
+	ICONDATA { .uIDCmd { IDM_TOOLS_SETTINGS }, .uIDSVG { IDR_SVG_SETTINGS } },
+	ICONDATA { .uIDCmd { IDM_EDIT_COPYHEX }, .uIDSVG { IDR_SVG_CLPBRD_COPYHEX } },
+	ICONDATA { .uIDCmd { IDM_EDIT_PASTEHEX }, .uIDSVG { IDR_SVG_CLPBRD_PASTEHEX } },
+	ICONDATA { .uIDCmd { IDM_FIND_SEARCH }, .uIDSVG { IDR_SVG_SEARCH } },
+	ICONDATA { .uIDCmd { IDM_VIEW_BKMMGR }, .uIDSVG { IDR_SVG_BKM } },
+	ICONDATA { .uIDCmd { IDR_SVG_MODIFY }, .uIDSVG { IDR_SVG_MODIFY } },
+	ICONDATA { .uIDCmd { IDR_SVG_FONTCHOOSE }, .uIDSVG { IDR_SVG_FONTCHOOSE } }
 };
 
 
@@ -432,13 +432,42 @@ auto CAppSettings::GetHexCtrlSettings()->HEXCTRLSETTINGS& {
 	return m_stHexCtrlSett;
 }
 
-auto CAppSettings::GetHexCtrlTemplFiles()const->const VecHexTemplateFiles& {
+auto CAppSettings::GetPaneSettings(UINT u32PaneID)->PANESETTINGS* {
+	const auto it = std::ranges::find_if(m_vecPanesSett, [u32PaneID](const PANESETTINGS& ps) {
+		return ps.u32PaneID == u32PaneID;
+	});
+	return it != m_vecPanesSett.end() ? &*it : nullptr;
+}
+
+auto CAppSettings::GetPaneSettings(UINT u32PaneID)const->const PANESETTINGS* {
+	const auto it = std::ranges::find_if(m_vecPanesSett, [u32PaneID](const PANESETTINGS& ps) {
+		return ps.u32PaneID == u32PaneID;
+	});
+	return it != m_vecPanesSett.end() ? &*it : nullptr;
+}
+
+auto CAppSettings::GetHexCtrlTemplFiles()->const VecHexTemplateFiles& {
+	if (!m_fTemplatesLoaded) {
+		LoadHexCtrlTemplates();
+		m_fTemplatesLoaded = true;
+	}
+
 	return m_vecHexCtrlTemplFiles;
 }
 
-auto CAppSettings::GetIconDataForCmd(UINT uCmd)const->const ICONDATA* {
-	const auto it = std::ranges::find_if(m_vecIconData, [=](const ICONDATA& data) { return data.uIDCmd == uCmd; });
-	return it != std::ranges::end(m_vecIconData) ? &*it : nullptr;
+auto CAppSettings::GetIconDataForCmd(UINT uCmd)->ICONDATA* {
+	const auto it = std::ranges::find_if(m_arrIconData, [uCmd](const ICONDATA& data) {
+		return data.uIDCmd == uCmd;	});
+	if (it == std::ranges::end(m_arrIconData)) {
+		return nullptr;
+	}
+
+	if (it->hBmp == nullptr && m_iIconWidth > 0 && m_iIconHeight > 0) {
+		it->hBmp = ut::SVGToBmp(it->uIDSVG, m_iIconWidth, m_iIconHeight);
+		it->hIcon = ut::HICONFromHBITMAP(it->hBmp);
+	}
+
+	return &*it;
 }
 
 auto CAppSettings::GetLastOpenFiles()const->VecDataOpen {
@@ -447,48 +476,6 @@ auto CAppSettings::GetLastOpenFiles()const->VecDataOpen {
 		return { };
 
 	return DBLoadLastOpenFiles(GetSQLiteDB());
-}
-
-auto CAppSettings::GetPaneData(UINT uPaneID)const->std::uint64_t {
-	assert(m_fLoaded);
-	if (!m_fLoaded)
-		return { };
-
-	const auto& refPanes = GetPanesSettings();
-	switch (uPaneID) {
-	case IDC_PANE_DATAINFO:
-		return refPanes.ullPaneDataFileInfo;
-	case IDC_PANE_BKMMGR:
-		return refPanes.ullPaneDataBkmMgr;
-	case IDC_PANE_DATAINTERP:
-		return refPanes.ullPaneDataDataInterp;
-	case IDC_PANE_TEMPLMGR:
-		return refPanes.ullPaneDataTemplMgr;
-	default:
-		return { };
-	}
-}
-
-auto CAppSettings::GetPaneStatus(UINT uPaneID)const->PANESTATUS {
-	assert(m_fLoaded);
-	if (!m_fLoaded)
-		return { };
-
-	const auto& refPanes = GetPanesSettings();
-	switch (uPaneID) {
-	case IDC_PANE_DATAINFO:
-		return refPanes.stPSFileInfo;
-	case IDC_PANE_BKMMGR:
-		return refPanes.stPSBkmMgr;
-	case IDC_PANE_DATAINTERP:
-		return refPanes.stPSDataInterp;
-	case IDC_PANE_TEMPLMGR:
-		return refPanes.stPSTemplMgr;
-	case IDC_PANE_LOGGER:
-		return refPanes.stPSLogInfo;
-	default:
-		return { };
-	}
 }
 
 auto CAppSettings::GetSavedBkms(std::wstring_view wsvFileName)const->VecHexBkm {
@@ -515,8 +502,9 @@ bool CAppSettings::IsRFLInitialized()const {
 
 void CAppSettings::LoadSettings(std::wstring_view wsvAppName) {
 	assert(!wsvAppName.empty());
-	if (wsvAppName.empty())
+	if (wsvAppName.empty()) {
 		return;
+	}
 
 	if (m_upSQLiteDB == nullptr) {
 		::CreateDirectoryW(ut::GetLocalAppDataDir().data(), nullptr);
@@ -526,153 +514,17 @@ void CAppSettings::LoadSettings(std::wstring_view wsvAppName) {
 
 	m_wstrAppName = wsvAppName;
 
-	//Filling all the default settings first, then load from the registry.
+	//Filling all the default settings first, then load from the SQLite database.
 	GetGeneralSettings() = GetGeneralDefs();
 	GetHexCtrlSettings() = GetHexCtrlDefs();
-
-	//Settings.
-	const auto& refSettPath = GetRegSettingsPath();
-	if (CRegKey regSettings; regSettings.Open(HKEY_CURRENT_USER, refSettPath.data()) == ERROR_SUCCESS) {
-		//PaneStatus.
-		auto& refPanes = GetPanesSettings();
-		DWORD dwPaneStatusFileInfo { };
-		regSettings.QueryDWORDValue(L"PaneStatusFileInfo", dwPaneStatusFileInfo);
-		refPanes.stPSFileInfo = DWORD2PaneStatus(dwPaneStatusFileInfo);
-		DWORD dwPaneStatusBkmMgr { };
-		regSettings.QueryDWORDValue(L"PaneStatusBkmMgr", dwPaneStatusBkmMgr);
-		refPanes.stPSBkmMgr = DWORD2PaneStatus(dwPaneStatusBkmMgr);
-		DWORD dwPaneStatusDataInterp { };
-		regSettings.QueryDWORDValue(L"PaneStatusDataInterp", dwPaneStatusDataInterp);
-		refPanes.stPSDataInterp = DWORD2PaneStatus(dwPaneStatusDataInterp);
-		DWORD dwPaneStatusTemplMgr { };
-		regSettings.QueryDWORDValue(L"PaneStatusTemplMgr", dwPaneStatusTemplMgr);
-		refPanes.stPSTemplMgr = DWORD2PaneStatus(dwPaneStatusTemplMgr);
-		DWORD dwPaneStatusLogInfo { };
-		regSettings.QueryDWORDValue(L"PaneStatusLogInfo", dwPaneStatusLogInfo);
-		refPanes.stPSLogInfo = DWORD2PaneStatus(dwPaneStatusLogInfo);
-
-		//PaneData.
-		QWORD ullPaneDataBkmMgr { };
-		regSettings.QueryQWORDValue(L"PaneDataBkmMgr", ullPaneDataBkmMgr);
-		SetPaneData(IDC_PANE_BKMMGR, ullPaneDataBkmMgr);
-		QWORD ullPaneDataDataInterp { };
-		regSettings.QueryQWORDValue(L"PaneDataDataInterp", ullPaneDataDataInterp);
-		SetPaneData(IDC_PANE_DATAINTERP, ullPaneDataDataInterp);
-		QWORD ullPaneDataTemplMgr { };
-		regSettings.QueryQWORDValue(L"PaneDataTemplMgr", ullPaneDataTemplMgr);
-		SetPaneData(IDC_PANE_TEMPLMGR, ullPaneDataTemplMgr);
-
-		//General settings.
-		auto& refGeneral = GetGeneralSettings();
-		DWORD dwMultipleInst { };
-		regSettings.QueryDWORDValue(L"GeneralInstances", dwMultipleInst);
-		refGeneral.fMultipleInst = dwMultipleInst;
-		regSettings.QueryDWORDValue(L"GeneralRFLSize", refGeneral.dwRFLSize);
-		DWORD dwStartup { };
-		regSettings.QueryDWORDValue(L"GeneralStartup", dwStartup);
-		refGeneral.eOnStartup = static_cast<EOnStartup>(dwStartup);
-		DWORD dwWindowsMenu { };
-		regSettings.QueryDWORDValue(L"GeneralWindowsMenu", dwWindowsMenu);
-		refGeneral.fWindowsMenu = dwWindowsMenu;
-		DWORD dwDataAccessMode { };
-		regSettings.QueryDWORDValue(L"GeneralDataAccessMode", dwDataAccessMode);
-		refGeneral.stDAC = (std::min)(dwDataAccessMode, static_cast<DWORD>(ut::EDataAccessMode::ACCESS_RWINPLACE));
-		DWORD dwDataIOMode { };
-		regSettings.QueryDWORDValue(L"GeneralDataIOMode", dwDataIOMode);
-		refGeneral.eDataIOMode = (std::min)(static_cast<ut::EDataIOMode>(dwDataIOMode), ut::EDataIOMode::DATA_IOIMMEDIATE);
-
-		//HexCtrl settings.
-		const auto& refHexCtrlSettPath = GetRegHexCtrlSettingsPath();
-		if (CRegKey regHexCtrl; regHexCtrl.Open(HKEY_CURRENT_USER, refHexCtrlSettPath.data()) == ERROR_SUCCESS) {
-			//HexCtrl data.
-			auto& refSett = GetHexCtrlSettings();
-			regHexCtrl.QueryDWORDValue(L"HexCtrlCapacity", refSett.dwCapacity);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlGroupSize", refSett.dwGroupSize);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlPageSize", refSett.dwPageSize);
-			DWORD dwUnprintable { };
-			regHexCtrl.QueryDWORDValue(L"HexCtrlUnprintable", dwUnprintable);
-			refSett.wchUnprintable = static_cast<wchar_t>(dwUnprintable);
-			DWORD dwDateSepar { };
-			regHexCtrl.QueryDWORDValue(L"HexCtrlDateSepar", dwDateSepar);
-			refSett.wchDateSepar = static_cast<wchar_t>(dwDateSepar);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlDateFormat", refSett.dwDateFormat);
-			DWORD dwScrollLines { };
-			regHexCtrl.QueryDWORDValue(L"HexCtrlIsScrollLines", dwScrollLines);
-			refSett.fScrollLines = dwScrollLines;
-			DWORD dwScrollRatio { };
-			regHexCtrl.QueryDWORDValue(L"HexCtrlScrollSize", dwScrollRatio);
-			refSett.flScrollRatio = std::bit_cast<float>(dwScrollRatio);
-			DWORD dwInfoBar { };
-			regHexCtrl.QueryDWORDValue(L"HexCtrlIsInfoBar", dwInfoBar);
-			refSett.fInfoBar = dwInfoBar;
-			DWORD dwOffsetHex { };
-			regHexCtrl.QueryDWORDValue(L"HexCtrlIsOffsetHex", dwOffsetHex);
-			refSett.fOffsetHex = dwOffsetHex;
-			DWORD dwHexCharsCaseUpper { };
-			regHexCtrl.QueryDWORDValue(L"HexCtrlIsHexCharsCaseUpper", dwHexCharsCaseUpper);
-			refSett.fHexCharsCaseUpper = dwHexCharsCaseUpper;
-			regHexCtrl.QueryDWORDValue(L"HexCtrlCharsExtraSpace", refSett.dwCharsExtraSpace);
-
-			//HexCtrl font.
-			auto& lf = refSett.stLogFont;
-			DWORD dwChars { 32UL };
-			regHexCtrl.QueryStringValue(L"HexCtrlFontFace", lf.lfFaceName, &dwChars);
-			DWORD dwHeight { };
-			regHexCtrl.QueryDWORDValue(L"HexCtrlFontHeight", dwHeight);
-			lf.lfHeight = dwHeight;
-			DWORD dwWidth { };
-			regHexCtrl.QueryDWORDValue(L"HexCtrlFontWidth", dwWidth);
-			lf.lfWidth = dwWidth;
-			DWORD dwWeight { };
-			regHexCtrl.QueryDWORDValue(L"HexCtrlFontWeight", dwWeight);
-			lf.lfWeight = dwWeight;
-			DWORD dwItalic { };
-			regHexCtrl.QueryDWORDValue(L"HexCtrlFontItalic", dwItalic);
-			lf.lfItalic = static_cast<BYTE>(dwItalic);
-			DWORD dwUnderline { };
-			regHexCtrl.QueryDWORDValue(L"HexCtrlFontUnderline", dwUnderline);
-			lf.lfUnderline = static_cast<BYTE>(dwUnderline);
-			DWORD dwStrikeOut { };
-			regHexCtrl.QueryDWORDValue(L"HexCtrlFontStrikeout", dwStrikeOut);
-			lf.lfStrikeOut = static_cast<BYTE>(dwStrikeOut);
-			DWORD dwCharSet { };
-			regHexCtrl.QueryDWORDValue(L"HexCtrlFontCharSet", dwCharSet);
-			lf.lfCharSet = static_cast<BYTE>(dwCharSet);
-			DWORD dwPitchAndFamily { };
-			regHexCtrl.QueryDWORDValue(L"HexCtrlFontPitchAndFamily", dwPitchAndFamily);
-			lf.lfPitchAndFamily = static_cast<BYTE>(dwPitchAndFamily);
-
-			//HexCtrl colors.
-			auto& refClrs = refSett.stClrs;
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrFontCaption", refClrs.clrFontCaption);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrFontHex", refClrs.clrFontHex);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrFontText", refClrs.clrFontText);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrFontOffset", refClrs.clrFontOffset);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrFontSel", refClrs.clrFontSel);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrFontDataInterp", refClrs.clrFontDataInterp);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrFontInfoParam", refClrs.clrFontInfoParam);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrFontInfoData", refClrs.clrFontInfoData);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrFontCaret", refClrs.clrFontCaret);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrFontBkm", refClrs.clrFontBkm);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrBk", refClrs.clrBk);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrBkHex", refClrs.clrBkHex);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrBkText", refClrs.clrBkText);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrBkOffset", refClrs.clrBkOffset);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrBkSel", refClrs.clrBkSel);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrBkDataInterp", refClrs.clrBkDataInterp);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrBkInfoBar", refClrs.clrBkInfoBar);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrBkCaret", refClrs.clrBkCaret);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrBkCaretSel", refClrs.clrBkCaretSel);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrBkBkm", refClrs.clrBkBkm);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrLinesMain", refClrs.clrLinesMain);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrLinesTempl", refClrs.clrLinesTempl);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrScrollBar", refClrs.clrScrollBar);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrScrollThumb", refClrs.clrScrollThumb);
-			regHexCtrl.QueryDWORDValue(L"HexCtrlClrScrollArrow", refClrs.clrScrollArrow);
-		}
+	m_vecPanesSett.clear();
+	for (const auto u32PaneID : GetPaneIDs()) {
+		m_vecPanesSett.emplace_back(PANESETTINGS { .u32PaneID { u32PaneID } });
 	}
 
-	LoadHexCtrlTemplates();
+	const auto pDB = GetSQLiteDB();
+	DBLoadGeneralAndPanesSettings(pDB, GetGeneralSettings(), m_vecPanesSett);
+	DBLoadHexCtrlSettings(pDB, GetHexCtrlSettings());
 
 	m_fLoaded = true;
 }
@@ -683,10 +535,15 @@ void CAppSettings::OnSettingsChanged() {
 }
 
 void CAppSettings::RecreateCMDIcons(int iWidth, int iHeight) {
-	for (auto& data : m_vecIconData) {
+	if (m_iIconWidth == iWidth && m_iIconHeight == iHeight) {
+		return;
+	}
+
+	m_iIconWidth = iWidth;
+	m_iIconHeight = iHeight;
+
+	for (auto& data : m_arrIconData) {
 		data.Clear();
-		data.hBmp = ut::SVGToBmp(data.uIDSVG, iWidth, iHeight);
-		data.hIcon = ut::HICONFromHBITMAP(data.hBmp);
 	}
 }
 
@@ -747,98 +604,14 @@ void CAppSettings::SaveLastOpenFiles(SpnDataOpen spnDataOpen) {
 }
 
 void CAppSettings::SaveSettings() {
-	//Recent Files List.
-	m_stRFL.SaveSettings(GetSQLiteDB());
+	const auto pDB = GetSQLiteDB();
+	sqlite3_exec(pDB, "BEGIN TRANSACTION;", nullptr, nullptr, nullptr);
 
-	//Settings.
-	CRegKey regSettings;
-	const auto& refSettPath = GetRegSettingsPath();
-	if (regSettings.Open(HKEY_CURRENT_USER, refSettPath.data()) != ERROR_SUCCESS) {
-		regSettings.Create(HKEY_CURRENT_USER, refSettPath.data());
-	}
+	m_stRFL.SaveSettings(pDB);
+	DBSaveGeneralAndPanesSettings(pDB, GetGeneralSettings(), m_vecPanesSett);
+	DBSaveHexCtrlSettings(pDB, GetHexCtrlSettings());
 
-	//PaneStatus.
-	regSettings.SetDWORDValue(L"PaneStatusFileInfo", PaneStatus2DWORD(GetPaneStatus(IDC_PANE_DATAINFO)));
-	regSettings.SetDWORDValue(L"PaneStatusBkmMgr", PaneStatus2DWORD(GetPaneStatus(IDC_PANE_BKMMGR)));
-	regSettings.SetDWORDValue(L"PaneStatusDataInterp", PaneStatus2DWORD(GetPaneStatus(IDC_PANE_DATAINTERP)));
-	regSettings.SetDWORDValue(L"PaneStatusTemplMgr", PaneStatus2DWORD(GetPaneStatus(IDC_PANE_TEMPLMGR)));
-	regSettings.SetDWORDValue(L"PaneStatusLogInfo", PaneStatus2DWORD(GetPaneStatus(IDC_PANE_LOGGER)));
-
-	//SetPaneData
-	regSettings.SetQWORDValue(L"PaneDataBkmMgr", GetPaneData(IDC_PANE_BKMMGR));
-	regSettings.SetQWORDValue(L"PaneDataDataInterp", GetPaneData(IDC_PANE_DATAINTERP));
-	regSettings.SetQWORDValue(L"PaneDataTemplMgr", GetPaneData(IDC_PANE_TEMPLMGR));
-
-	//General settings.
-	const auto& refGeneral = GetGeneralSettings();
-	regSettings.SetDWORDValue(L"GeneralInstances", refGeneral.fMultipleInst);
-	regSettings.SetDWORDValue(L"GeneralRFLSize", refGeneral.dwRFLSize);
-	regSettings.SetDWORDValue(L"GeneralStartup", std::to_underlying(refGeneral.eOnStartup));
-	regSettings.SetDWORDValue(L"GeneralWindowsMenu", refGeneral.fWindowsMenu);
-	regSettings.SetDWORDValue(L"GeneralDataAccessMode", refGeneral.stDAC);
-	regSettings.SetDWORDValue(L"GeneralDataIOMode", std::to_underlying(refGeneral.eDataIOMode));
-
-	//HexCtrl settings.
-	CRegKey regHexCtrl;
-	const auto& refHexCtrlSettPath = GetRegHexCtrlSettingsPath();
-	if (regHexCtrl.Open(HKEY_CURRENT_USER, refHexCtrlSettPath.data()) != ERROR_SUCCESS) {
-		regHexCtrl.Create(HKEY_CURRENT_USER, refHexCtrlSettPath.data());
-	}
-
-	//HexCtrl data.
-	const auto& refSett = GetHexCtrlSettings();
-	regHexCtrl.SetDWORDValue(L"HexCtrlCapacity", refSett.dwCapacity);
-	regHexCtrl.SetDWORDValue(L"HexCtrlGroupSize", refSett.dwGroupSize);
-	regHexCtrl.SetDWORDValue(L"HexCtrlPageSize", refSett.dwPageSize);
-	regHexCtrl.SetDWORDValue(L"HexCtrlUnprintable", refSett.wchUnprintable);
-	regHexCtrl.SetDWORDValue(L"HexCtrlDateFormat", refSett.dwDateFormat);
-	regHexCtrl.SetDWORDValue(L"HexCtrlDateSepar", refSett.wchDateSepar);
-	regHexCtrl.SetDWORDValue(L"HexCtrlIsScrollLines", refSett.fScrollLines);
-	regHexCtrl.SetDWORDValue(L"HexCtrlScrollSize", std::bit_cast<DWORD>(refSett.flScrollRatio));
-	regHexCtrl.SetDWORDValue(L"HexCtrlIsInfoBar", refSett.fInfoBar);
-	regHexCtrl.SetDWORDValue(L"HexCtrlIsOffsetHex", refSett.fOffsetHex);
-	regHexCtrl.SetDWORDValue(L"HexCtrlIsHexCharsCaseUpper", refSett.fHexCharsCaseUpper);
-	regHexCtrl.SetDWORDValue(L"HexCtrlCharsExtraSpace", refSett.dwCharsExtraSpace);
-
-	//HexCtrl font.
-	const auto& refLF = refSett.stLogFont;
-	regHexCtrl.SetStringValue(L"HexCtrlFontFace", refLF.lfFaceName);
-	regHexCtrl.SetDWORDValue(L"HexCtrlFontHeight", refLF.lfHeight);
-	regHexCtrl.SetDWORDValue(L"HexCtrlFontWidth", refLF.lfWidth);
-	regHexCtrl.SetDWORDValue(L"HexCtrlFontWeight", refLF.lfWeight);
-	regHexCtrl.SetDWORDValue(L"HexCtrlFontItalic", refLF.lfItalic);
-	regHexCtrl.SetDWORDValue(L"HexCtrlFontUnderline", refLF.lfUnderline);
-	regHexCtrl.SetDWORDValue(L"HexCtrlFontStrikeout", refLF.lfStrikeOut);
-	regHexCtrl.SetDWORDValue(L"HexCtrlFontCharSet", refLF.lfCharSet);
-	regHexCtrl.SetDWORDValue(L"HexCtrlFontPitchAndFamily", refLF.lfPitchAndFamily);
-
-	//HexCtrl colors.
-	const auto& refClrs = refSett.stClrs;
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrFontCaption", refClrs.clrFontCaption);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrFontHex", refClrs.clrFontHex);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrFontText", refClrs.clrFontText);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrFontOffset", refClrs.clrFontOffset);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrFontSel", refClrs.clrFontSel);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrFontDataInterp", refClrs.clrFontDataInterp);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrFontInfoParam", refClrs.clrFontInfoParam);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrFontInfoData", refClrs.clrFontInfoData);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrFontCaret", refClrs.clrFontCaret);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrFontBkm", refClrs.clrFontBkm);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrBk", refClrs.clrBk);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrBkHex", refClrs.clrBkHex);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrBkText", refClrs.clrBkText);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrBkOffset", refClrs.clrBkOffset);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrBkSel", refClrs.clrBkSel);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrBkDataInterp", refClrs.clrBkDataInterp);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrBkInfoBar", refClrs.clrBkInfoBar);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrBkCaret", refClrs.clrBkCaret);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrBkCaretSel", refClrs.clrBkCaretSel);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrBkBkm", refClrs.clrBkBkm);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrLinesMain", refClrs.clrLinesMain);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrLinesTempl", refClrs.clrLinesTempl);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrScrollBar", refClrs.clrScrollBar);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrScrollThumb", refClrs.clrScrollThumb);
-	regHexCtrl.SetDWORDValue(L"HexCtrlClrScrollArrow", refClrs.clrScrollArrow);
+	sqlite3_exec(pDB, "COMMIT;", nullptr, nullptr, nullptr);
 }
 
 void CAppSettings::SaveTemplApplied(std::wstring_view wsvFileName, const HEXCTRL::VecHexTemplatesApplied& spnApplied) {
@@ -847,57 +620,14 @@ void CAppSettings::SaveTemplApplied(std::wstring_view wsvFileName, const HEXCTRL
 	DBSaveTemplAppliedForFileID(pDB, i64FileID, spnApplied);
 }
 
-void CAppSettings::SetPaneData(UINT uPaneID, std::uint64_t ullData) {
-	auto& refPanes = GetPanesSettings();
-	switch (uPaneID) {
-	case IDC_PANE_DATAINFO:
-		refPanes.ullPaneDataFileInfo = ullData;
-		break;
-	case IDC_PANE_BKMMGR:
-		refPanes.ullPaneDataBkmMgr = ullData;
-		break;
-	case IDC_PANE_DATAINTERP:
-		refPanes.ullPaneDataDataInterp = ullData;
-		break;
-	case IDC_PANE_TEMPLMGR:
-		refPanes.ullPaneDataTemplMgr = ullData;
-		break;
-	default:
-		break;
-	}
-}
-
-void CAppSettings::SetPaneStatus(UINT uPaneID, bool fVisible, bool fActive) {
-	auto& refPanes = GetPanesSettings();
-	switch (uPaneID) {
-	case IDC_PANE_DATAINFO:
-		refPanes.stPSFileInfo = { .fVisible { fVisible }, .fActive { fActive } };
-		break;
-	case IDC_PANE_BKMMGR:
-		refPanes.stPSBkmMgr = { .fVisible { fVisible }, .fActive { fActive } };
-		break;
-	case IDC_PANE_DATAINTERP:
-		refPanes.stPSDataInterp = { .fVisible { fVisible }, .fActive { fActive } };
-		break;
-	case IDC_PANE_TEMPLMGR:
-		refPanes.stPSTemplMgr = { .fVisible { fVisible }, .fActive { fActive } };
-		break;
-	case IDC_PANE_LOGGER:
-		refPanes.stPSLogInfo = { .fVisible { fVisible }, .fActive { fActive } };
-		break;
-	default:
-		break;
-	}
-}
-
 auto CAppSettings::GetGeneralDefs()->const GENERALSETTINGS& {
-	static const GENERALSETTINGS defs { .fMultipleInst { false }, .dwRFLSize { 20 }, .eOnStartup { EOnStartup::DO_NOTHING },
-		.stDAC { 0 }, .eDataIOMode { ut::EDataIOMode::DATA_MMAP }, .fWindowsMenu { false } };
+	static const GENERALSETTINGS defs { .dwRFLSize { 20 }, .stDAC { 0 }, .eOnStartup { EOnStartup::DO_NOTHING },
+		.eDataIOMode { ut::EDataIOMode::DATA_MMAP }, .fMultipleInst { false }, .fWindowsMenu { false } };
 	return defs;
 }
 
 auto CAppSettings::GetHexCtrlDefs()->const HEXCTRLSETTINGS& {
-	static const HEXCTRLSETTINGS defs { .stLogFont { .lfHeight { -ut::FontPixelsFromPoints(11) },
+	static const HEXCTRLSETTINGS defs { .LogFont { .lfHeight { -ut::FontPixelsFromPoints(11) },
 		.lfPitchAndFamily { FIXED_PITCH }, .lfFaceName { L"Consolas" } }, //HexCtrl default font.
 		.dwCapacity { 16UL }, .dwDateFormat { 0xFFFFFFFFUL }, .dwGroupSize { 1UL }, .dwPageSize { 0UL },
 		.dwCharsExtraSpace { 0UL }, .flScrollRatio { 3.0F }, .wchUnprintable { L'.' }, .wchDateSepar { L'/' },
@@ -905,34 +635,17 @@ auto CAppSettings::GetHexCtrlDefs()->const HEXCTRLSETTINGS& {
 	return defs;
 }
 
+constexpr auto CAppSettings::GetPaneIDs()->std::span<const std::uint32_t> {
+	static constexpr std::uint32_t arr[] { IDC_PANE_DATAINFO, IDC_PANE_BKMMGR, IDC_PANE_DATAINTERP,
+		IDC_PANE_TEMPLMGR, IDC_PANE_LOGGER };
+	return arr;
+}
+
 
 //CAppSettings Private methods.
 
 auto CAppSettings::GetAppName()const->const std::wstring& {
 	return m_wstrAppName;
-}
-
-auto CAppSettings::GetPanesSettings()->PANESETTINGS& {
-	return m_stPaneSett;
-}
-
-auto CAppSettings::GetPanesSettings()const->const PANESETTINGS& {
-	return m_stPaneSett;
-}
-
-auto CAppSettings::GetRegBasePath()const->const std::wstring& {
-	static const auto wstrBase = L"Software\\" + GetAppName();
-	return wstrBase;
-}
-
-auto CAppSettings::GetRegHexCtrlSettingsPath()const->const std::wstring& {
-	static const auto wstrHexCtrlSett = GetRegSettingsPath() + L"\\HexCtrl";
-	return wstrHexCtrlSett;
-}
-
-auto CAppSettings::GetRegSettingsPath()const->const std::wstring& {
-	static const auto wstrSettings = GetRegBasePath() + L"\\Settings";
-	return wstrSettings;
 }
 
 auto CAppSettings::GetSQLiteDB()const->sqlite3* {
@@ -943,8 +656,9 @@ void CAppSettings::LoadHexCtrlTemplates() {
 	auto wstrDir = ut::GetModuleDir();
 	wstrDir += L"\\Templates\\";
 	const std::filesystem::path pathTemplates { wstrDir };
-	if (!std::filesystem::exists(pathTemplates))
+	if (!std::filesystem::exists(pathTemplates)) {
 		return;
+	}
 
 	for (const auto& entry : std::filesystem::directory_iterator { pathTemplates }) {
 		if (const auto& path = entry.path(); path.extension() == L".json") { //Add all *.json files.
@@ -982,68 +696,36 @@ void CAppSettings::ShowInWindowsContextMenu(bool fShow) {
 }
 
 void CAppSettings::DBCreateTables(sqlite3* pDB) {
-	const auto sqlModulesCreate = L"CREATE TABLE IF NOT EXISTS Files ("
-		L"FileID INTEGER PRIMARY KEY,"
-		L"Name   TEXT NOT NULL UNIQUE);";
+	const auto sqlCreateAll =
+		"CREATE TABLE IF NOT EXISTS Files ("
+		"FileID INTEGER PRIMARY KEY,"
+		"Name   TEXT NOT NULL UNIQUE);"
+		"CREATE TABLE IF NOT EXISTS Bookmarks ("
+		"FileID   INTEGER NOT NULL,"
+		"VecSpan  TEXT NOT NULL,"
+		"Desc     TEXT,"
+		"HEXCOLOR INTEGER NOT NULL);"
+		"CREATE TABLE IF NOT EXISTS TemplatesApplied ("
+		"FileID       INTEGER NOT NULL,"
+		"TemplateFile TEXT NOT NULL,"
+		"Offset       INTEGER NOT NULL);"
+		"CREATE TABLE IF NOT EXISTS SettingsGeneral ("
+		"Name TEXT PRIMARY KEY,"
+		"Data TEXT NOT NULL);"
+		"CREATE TABLE IF NOT EXISTS SettingsHexCtrl ("
+		"Name TEXT PRIMARY KEY,"
+		"Data TEXT NOT NULL);"
+		"CREATE TABLE IF NOT EXISTS LastOpenFiles ("
+		"FilePath  TEXT NOT NULL,"
+		"ProcID    INTEGER,"
+		"EOpenMode INTEGER NOT NULL);"
+		"CREATE TABLE IF NOT EXISTS RecentFiles ("
+		"FilePath  TEXT NOT NULL,"
+		"ProcID    INTEGER,"
+		"EOpenMode INTEGER NOT NULL);";
 
-	uptr_stmt pSTMT;
-	auto res = sqlite3_prepare16_v2(pDB, sqlModulesCreate, -1, std::out_ptr(pSTMT), nullptr);
+	const auto res = sqlite3_exec(pDB, sqlCreateAll, nullptr, nullptr, nullptr);
 	assert(res == SQLITE_OK);
-	res = sqlite3_step(pSTMT.get());
-	assert(res == SQLITE_DONE);
-
-	const auto sqlBkmsCreate = L"CREATE TABLE IF NOT EXISTS Bookmarks ("
-		L"FileID   INTEGER NOT NULL,"
-		L"VecSpan  TEXT NOT NULL,"
-		L"Desc     TEXT,"
-		L"HEXCOLOR INTEGER NOT NULL);";
-	res = sqlite3_prepare16_v2(pDB, sqlBkmsCreate, -1, std::out_ptr(pSTMT), nullptr);
-	assert(res == SQLITE_OK);
-	res = sqlite3_step(pSTMT.get());
-	assert(res == SQLITE_DONE);
-
-	const auto sqlTemplAppliedCreate = L"CREATE TABLE IF NOT EXISTS TemplatesApplied ("
-		L"FileID       INTEGER NOT NULL,"
-		L"TemplateFile TEXT NOT NULL,"
-		L"Offset       INTEGER NOT NULL);";
-	res = sqlite3_prepare16_v2(pDB, sqlTemplAppliedCreate, -1, std::out_ptr(pSTMT), nullptr);
-	assert(res == SQLITE_OK);
-	res = sqlite3_step(pSTMT.get());
-	assert(res == SQLITE_DONE);
-
-	const auto sqlSettGeneralCreate = L"CREATE TABLE IF NOT EXISTS SettingsGeneral ("
-		L"Name TEXT PRIMARY KEY,"
-		L"Data TEXT NOT NULL);";
-	res = sqlite3_prepare16_v2(pDB, sqlSettGeneralCreate, -1, std::out_ptr(pSTMT), nullptr);
-	assert(res == SQLITE_OK);
-	res = sqlite3_step(pSTMT.get());
-	assert(res == SQLITE_DONE);
-
-	const auto sqlSettHexCtrlCreate = L"CREATE TABLE IF NOT EXISTS SettingsHexCtrl ("
-		L"Name TEXT PRIMARY KEY,"
-		L"Data TEXT NOT NULL);";
-	res = sqlite3_prepare16_v2(pDB, sqlSettHexCtrlCreate, -1, std::out_ptr(pSTMT), nullptr);
-	assert(res == SQLITE_OK);
-	res = sqlite3_step(pSTMT.get());
-	assert(res == SQLITE_DONE);
-
-	const auto sqlLOFCreate = L"CREATE TABLE IF NOT EXISTS LastOpenFiles ("
-		L"FilePath  TEXT NOT NULL,"
-		L"ProcID    INTEGER,"
-		L"EOpenMode INTEGER NOT NULL);"; //EOpenMode enum data.
-	res = sqlite3_prepare16_v2(pDB, sqlLOFCreate, -1, std::out_ptr(pSTMT), nullptr);
-	assert(res == SQLITE_OK);
-	res = sqlite3_step(pSTMT.get());
-	assert(res == SQLITE_DONE);
-
-	const auto sqlRFCreate = L"CREATE TABLE IF NOT EXISTS RecentFiles ("
-		L"FilePath  TEXT NOT NULL,"
-		L"ProcID    INTEGER,"
-		L"EOpenMode INTEGER NOT NULL);"; //EOpenMode enum data.
-	res = sqlite3_prepare16_v2(pDB, sqlRFCreate, -1, std::out_ptr(pSTMT), nullptr);
-	assert(res == SQLITE_OK);
-	res = sqlite3_step(pSTMT.get());
-	assert(res == SQLITE_DONE);
 }
 
 auto CAppSettings::DBGetFileIDByName(sqlite3* pDB, std::wstring_view wsvFileName)->std::int64_t {
@@ -1095,6 +777,136 @@ auto CAppSettings::DBLoadBkmForFileID(sqlite3* pDB, std::int64_t i64FileID)->Vec
 	return vecBkm;
 }
 
+void CAppSettings::DBLoadGeneralAndPanesSettings(sqlite3* pDB, GENERALSETTINGS& gSett, std::vector<PANESETTINGS>& vecPanes) {
+	using FnSetter = std::function<void(sqlite3_stmt*)>;
+	const std::unordered_map<std::wstring_view, FnSetter> mapSetters {
+		{ L"PanesSettings", [&](sqlite3_stmt* s) {
+			const auto pBlob = sqlite3_column_blob(s, 1);
+			const auto cbBlob = static_cast<std::size_t>(sqlite3_column_bytes(s, 1));
+			if (pBlob != nullptr && cbBlob > 0 && cbBlob % sizeof(PANESETTINGS) == 0) {
+				const auto uCount = cbBlob / sizeof(PANESETTINGS);
+				const auto pLoaded = static_cast<const PANESETTINGS*>(pBlob);
+				for (std::size_t i = 0; i < uCount; ++i) {
+					if (const auto it = std::ranges::find_if(vecPanes, [id = pLoaded[i].u32PaneID](const PANESETTINGS& ps) {
+						return ps.u32PaneID == id; }); it != vecPanes.end()) {
+						*it = pLoaded[i];
+					}
+				}
+			}
+		} },
+		{ L"GeneralInstances", [&](sqlite3_stmt* s) { gSett.fMultipleInst = sqlite3_column_int(s, 1) != 0; } },
+		{ L"GeneralRFLSize", [&](sqlite3_stmt* s) { gSett.dwRFLSize = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"GeneralStartup", [&](sqlite3_stmt* s) { gSett.eOnStartup = static_cast<EOnStartup>(sqlite3_column_int(s, 1)); } },
+		{ L"GeneralWindowsMenu", [&](sqlite3_stmt* s) { gSett.fWindowsMenu = sqlite3_column_int(s, 1) != 0; } },
+		{ L"GeneralDataAccessMode", [&](sqlite3_stmt* s) {
+			const auto dwVal = static_cast<DWORD>(sqlite3_column_int(s, 1));
+			gSett.stDAC = (std::min)(dwVal, static_cast<DWORD>(ut::EDataAccessMode::ACCESS_RWINPLACE));
+		} },
+		{ L"GeneralDataIOMode", [&](sqlite3_stmt* s) {
+			const auto eVal = static_cast<ut::EDataIOMode>(sqlite3_column_int(s, 1));
+			gSett.eDataIOMode = (std::min)(eVal, ut::EDataIOMode::DATA_IOIMMEDIATE);
+		} },
+		{ L"MainWndPlacement", [&](sqlite3_stmt* s) {
+			const auto pBlob = sqlite3_column_blob(s, 1);
+			const auto cbBlob = static_cast<std::size_t>(sqlite3_column_bytes(s, 1));
+			if (pBlob != nullptr && cbBlob == sizeof(WINDOWPLACEMENT)) {
+				std::memcpy(&gSett.MainWndPlacement, pBlob, sizeof(WINDOWPLACEMENT));
+				gSett.MainWndPlacement.length = sizeof(WINDOWPLACEMENT);
+			}
+		} }
+	};
+
+	const auto sqlSelect = L"SELECT Name, Data FROM SettingsGeneral;";
+	uptr_stmt pSTMT;
+	const auto res = sqlite3_prepare16_v2(pDB, sqlSelect, -1, std::out_ptr(pSTMT), nullptr);
+	assert(res == SQLITE_OK);
+
+	while (sqlite3_step(pSTMT.get()) == SQLITE_ROW) {
+		const auto pwszName = reinterpret_cast<const wchar_t*>(sqlite3_column_text16(pSTMT.get(), 0));
+		if (pwszName != nullptr) {
+			if (const auto it = mapSetters.find(pwszName); it != mapSetters.end()) {
+				it->second(pSTMT.get());
+			}
+		}
+	}
+}
+
+void CAppSettings::DBLoadHexCtrlSettings(sqlite3* pDB, HEXCTRLSETTINGS& hSett) {
+	using FnSetter = std::function<void(sqlite3_stmt*)>;
+	auto& lf = hSett.LogFont;
+	auto& clrs = hSett.HexColors;
+
+	const std::unordered_map<std::wstring_view, FnSetter> mapSetters {
+		{ L"HexCtrlCapacity", [&](sqlite3_stmt* s) { hSett.dwCapacity = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlGroupSize", [&](sqlite3_stmt* s) { hSett.dwGroupSize = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlPageSize", [&](sqlite3_stmt* s) { hSett.dwPageSize = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlUnprintable", [&](sqlite3_stmt* s) { hSett.wchUnprintable = static_cast<wchar_t>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlDateSepar", [&](sqlite3_stmt* s) { hSett.wchDateSepar = static_cast<wchar_t>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlDateFormat", [&](sqlite3_stmt* s) { hSett.dwDateFormat = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlIsScrollLines", [&](sqlite3_stmt* s) { hSett.fScrollLines = sqlite3_column_int(s, 1) != 0; } },
+		{ L"HexCtrlScrollSize", [&](sqlite3_stmt* s) {
+			const auto dwBits = static_cast<DWORD>(sqlite3_column_int(s, 1));
+			hSett.flScrollRatio = std::bit_cast<float>(dwBits);
+		} },
+		{ L"HexCtrlIsInfoBar", [&](sqlite3_stmt* s) { hSett.fInfoBar = sqlite3_column_int(s, 1) != 0; } },
+		{ L"HexCtrlIsOffsetHex", [&](sqlite3_stmt* s) { hSett.fOffsetHex = sqlite3_column_int(s, 1) != 0; } },
+		{ L"HexCtrlIsHexCharsCaseUpper", [&](sqlite3_stmt* s) { hSett.fHexCharsCaseUpper = sqlite3_column_int(s, 1) != 0; } },
+		{ L"HexCtrlCharsExtraSpace", [&](sqlite3_stmt* s) { hSett.dwCharsExtraSpace = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlFontFace", [&](sqlite3_stmt* s) {
+			if (const auto pwszFace = reinterpret_cast<const wchar_t*>(sqlite3_column_text16(s, 1)); pwszFace != nullptr) {
+				wcsncpy_s(lf.lfFaceName, pwszFace, _TRUNCATE);
+			}
+		} },
+		{ L"HexCtrlFontHeight", [&](sqlite3_stmt* s) { lf.lfHeight = sqlite3_column_int(s, 1); } },
+		{ L"HexCtrlFontWidth", [&](sqlite3_stmt* s) { lf.lfWidth = sqlite3_column_int(s, 1); } },
+		{ L"HexCtrlFontWeight", [&](sqlite3_stmt* s) { lf.lfWeight = sqlite3_column_int(s, 1); } },
+		{ L"HexCtrlFontItalic", [&](sqlite3_stmt* s) { lf.lfItalic = static_cast<BYTE>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlFontUnderline", [&](sqlite3_stmt* s) { lf.lfUnderline = static_cast<BYTE>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlFontStrikeout", [&](sqlite3_stmt* s) { lf.lfStrikeOut = static_cast<BYTE>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlFontCharSet", [&](sqlite3_stmt* s) { lf.lfCharSet = static_cast<BYTE>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlFontPitchAndFamily", [&](sqlite3_stmt* s) { lf.lfPitchAndFamily = static_cast<BYTE>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrFontCaption", [&](sqlite3_stmt* s) { clrs.clrFontCaption = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrFontHex", [&](sqlite3_stmt* s) { clrs.clrFontHex = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrFontText", [&](sqlite3_stmt* s) { clrs.clrFontText = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrFontOffset", [&](sqlite3_stmt* s) { clrs.clrFontOffset = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrFontSel", [&](sqlite3_stmt* s) { clrs.clrFontSel = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrFontDataInterp", [&](sqlite3_stmt* s) { clrs.clrFontDataInterp = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrFontInfoParam", [&](sqlite3_stmt* s) { clrs.clrFontInfoParam = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrFontInfoData", [&](sqlite3_stmt* s) { clrs.clrFontInfoData = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrFontCaret", [&](sqlite3_stmt* s) { clrs.clrFontCaret = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrFontBkm", [&](sqlite3_stmt* s) { clrs.clrFontBkm = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrBk", [&](sqlite3_stmt* s) { clrs.clrBk = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrBkHex", [&](sqlite3_stmt* s) { clrs.clrBkHex = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrBkText", [&](sqlite3_stmt* s) { clrs.clrBkText = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrBkOffset", [&](sqlite3_stmt* s) { clrs.clrBkOffset = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrBkSel", [&](sqlite3_stmt* s) { clrs.clrBkSel = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrBkDataInterp", [&](sqlite3_stmt* s) { clrs.clrBkDataInterp = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrBkInfoBar", [&](sqlite3_stmt* s) { clrs.clrBkInfoBar = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrBkCaret", [&](sqlite3_stmt* s) { clrs.clrBkCaret = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrBkCaretSel", [&](sqlite3_stmt* s) { clrs.clrBkCaretSel = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrBkBkm", [&](sqlite3_stmt* s) { clrs.clrBkBkm = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrLinesMain", [&](sqlite3_stmt* s) { clrs.clrLinesMain = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrLinesTempl", [&](sqlite3_stmt* s) { clrs.clrLinesTempl = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrScrollBar", [&](sqlite3_stmt* s) { clrs.clrScrollBar = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrScrollThumb", [&](sqlite3_stmt* s) { clrs.clrScrollThumb = static_cast<DWORD>(sqlite3_column_int(s, 1)); } },
+		{ L"HexCtrlClrScrollArrow", [&](sqlite3_stmt* s) { clrs.clrScrollArrow = static_cast<DWORD>(sqlite3_column_int(s, 1)); } }
+	};
+
+	const auto sqlSelect = L"SELECT Name, Data FROM SettingsHexCtrl;";
+	uptr_stmt pSTMT;
+	auto res = sqlite3_prepare16_v2(pDB, sqlSelect, -1, std::out_ptr(pSTMT), nullptr);
+	assert(res == SQLITE_OK);
+
+	while (sqlite3_step(pSTMT.get()) == SQLITE_ROW) {
+		const auto pwszName = reinterpret_cast<const wchar_t*>(sqlite3_column_text16(pSTMT.get(), 0));
+		if (pwszName != nullptr) {
+			if (const auto it = mapSetters.find(pwszName); it != mapSetters.end()) {
+				it->second(pSTMT.get());
+			}
+		}
+	}
+}
+
 auto CAppSettings::DBLoadLastOpenFiles(sqlite3* pDB)->VecDataOpen {
 	const auto sqlSelect = L"Select * FROM LastOpenFiles";
 	uptr_stmt pSTMT;
@@ -1130,9 +942,13 @@ auto CAppSettings::DBLoadTemplApliedForFileID(sqlite3* pDB, std::int64_t i64File
 }
 
 auto CAppSettings::DBOpenDB(const wchar_t* pwszPathDB)->uptr_sqlite {
-	sqlite3* pDB;
+	sqlite3* pDB { };
 	auto res = sqlite3_open16(pwszPathDB, &pDB);
 	assert(res == SQLITE_OK);
+	if (pDB != nullptr) {
+		sqlite3_exec(pDB, "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;", nullptr, nullptr, nullptr);
+	}
+
 	return uptr_sqlite(pDB);
 }
 
@@ -1162,18 +978,121 @@ void CAppSettings::DBSaveBkmForFileID(sqlite3* pDB, std::int64_t i64FileID, HEXC
 	}
 }
 
-void CAppSettings::DBSaveHexCtrlSettings(sqlite3* pDB, const HEXCTRLSETTINGS& sett) {
-	(void)sett.dwCapacity;
-	const auto sqlHexSettInsert = L"INSERT INTO Settings_HexCtrl(Name, Data)"
-		L"VALUES({HexCtrlSettName}, {SettData})"
-		L"ON CONFLICT(Name)"
-		L"DO UPDATE SET Data = excluded.Data";
-
+void CAppSettings::DBSaveGeneralAndPanesSettings(sqlite3* pDB, const GENERALSETTINGS& gSett, std::span<const PANESETTINGS> spnPanes) {
+	const auto sqlUpsert = L"INSERT INTO SettingsGeneral(Name, Data) VALUES(?1, ?2) "
+		L"ON CONFLICT(Name) DO UPDATE SET Data = excluded.Data;";
 	uptr_stmt pSTMT;
-	auto res = sqlite3_prepare16_v2(pDB, sqlHexSettInsert, -1, std::out_ptr(pSTMT), nullptr);
+	const auto res = sqlite3_prepare16_v2(pDB, sqlUpsert, -1, std::out_ptr(pSTMT), nullptr);
 	assert(res == SQLITE_OK);
+
+	const auto lmbBindInt64 = [&](std::wstring_view wsvName, std::int64_t i64Val) {
+		sqlite3_reset(pSTMT.get());
+		sqlite3_bind_text16(pSTMT.get(), 1, wsvName.data(), static_cast<int>(wsvName.size() * sizeof(wchar_t)), SQLITE_STATIC);
+		sqlite3_bind_int64(pSTMT.get(), 2, i64Val);
+		const auto stepRes = sqlite3_step(pSTMT.get());
+		assert(stepRes == SQLITE_DONE);
+		};
+
+	const auto lmbBindBlob = [&](std::wstring_view wsvName, const void* pData, int iSize) {
+		sqlite3_reset(pSTMT.get());
+		sqlite3_bind_text16(pSTMT.get(), 1, wsvName.data(), static_cast<int>(wsvName.size() * sizeof(wchar_t)), SQLITE_STATIC);
+		sqlite3_bind_blob(pSTMT.get(), 2, pData, iSize, SQLITE_STATIC);
+		const auto stepRes = sqlite3_step(pSTMT.get());
+		assert(stepRes == SQLITE_DONE);
+		};
+
+	if (!spnPanes.empty()) {
+		lmbBindBlob(L"PanesSettings", spnPanes.data(), static_cast<int>(spnPanes.size() * sizeof(PANESETTINGS)));
+	}
+
+	//General settings.
+	lmbBindInt64(L"GeneralInstances", gSett.fMultipleInst ? 1 : 0);
+	lmbBindInt64(L"GeneralRFLSize", gSett.dwRFLSize);
+	lmbBindInt64(L"GeneralStartup", std::to_underlying(gSett.eOnStartup));
+	lmbBindInt64(L"GeneralWindowsMenu", gSett.fWindowsMenu ? 1 : 0);
+	lmbBindInt64(L"GeneralDataAccessMode", gSett.stDAC);
+	lmbBindInt64(L"GeneralDataIOMode", std::to_underlying(gSett.eDataIOMode));
+
+	if (gSett.MainWndPlacement.rcNormalPosition.right > gSett.MainWndPlacement.rcNormalPosition.left &&
+		gSett.MainWndPlacement.rcNormalPosition.bottom > gSett.MainWndPlacement.rcNormalPosition.top) {
+		lmbBindBlob(L"MainWndPlacement", &gSett.MainWndPlacement, sizeof(WINDOWPLACEMENT));
+	}
+}
+
+void CAppSettings::DBSaveHexCtrlSettings(sqlite3* pDB, const HEXCTRLSETTINGS& hSett) {
+	const auto sqlUpsert = L"INSERT INTO SettingsHexCtrl(Name, Data) VALUES(?1, ?2) "
+		L"ON CONFLICT(Name) DO UPDATE SET Data = excluded.Data;";
+	uptr_stmt pSTMT;
+	auto res = sqlite3_prepare16_v2(pDB, sqlUpsert, -1, std::out_ptr(pSTMT), nullptr);
+	assert(res == SQLITE_OK);
+
+	const auto lmbBindInt64 = [&](std::wstring_view wsvName, std::int64_t i64Val) {
+		sqlite3_reset(pSTMT.get());
+		sqlite3_bind_text16(pSTMT.get(), 1, wsvName.data(), static_cast<int>(wsvName.size() * sizeof(wchar_t)), SQLITE_STATIC);
+		sqlite3_bind_int64(pSTMT.get(), 2, i64Val);
+		const auto stepRes = sqlite3_step(pSTMT.get());
+		assert(stepRes == SQLITE_DONE);
+		};
+
+	//HexCtrl data.
+	lmbBindInt64(L"HexCtrlCapacity", hSett.dwCapacity);
+	lmbBindInt64(L"HexCtrlGroupSize", hSett.dwGroupSize);
+	lmbBindInt64(L"HexCtrlPageSize", hSett.dwPageSize);
+	lmbBindInt64(L"HexCtrlUnprintable", hSett.wchUnprintable);
+	lmbBindInt64(L"HexCtrlDateFormat", hSett.dwDateFormat);
+	lmbBindInt64(L"HexCtrlDateSepar", hSett.wchDateSepar);
+	lmbBindInt64(L"HexCtrlIsScrollLines", hSett.fScrollLines ? 1 : 0);
+	lmbBindInt64(L"HexCtrlScrollSize", std::bit_cast<DWORD>(hSett.flScrollRatio));
+	lmbBindInt64(L"HexCtrlIsInfoBar", hSett.fInfoBar ? 1 : 0);
+	lmbBindInt64(L"HexCtrlIsOffsetHex", hSett.fOffsetHex ? 1 : 0);
+	lmbBindInt64(L"HexCtrlIsHexCharsCaseUpper", hSett.fHexCharsCaseUpper ? 1 : 0);
+	lmbBindInt64(L"HexCtrlCharsExtraSpace", hSett.dwCharsExtraSpace);
+
+	//HexCtrl font.
+	const auto& lf = hSett.LogFont;
+	const std::wstring_view wsvFace { lf.lfFaceName };
+	sqlite3_reset(pSTMT.get());
+	sqlite3_bind_text16(pSTMT.get(), 1, L"HexCtrlFontFace", -1, SQLITE_STATIC);
+	sqlite3_bind_text16(pSTMT.get(), 2, wsvFace.data(), static_cast<int>(wsvFace.size() * sizeof(wchar_t)), SQLITE_STATIC);
 	res = sqlite3_step(pSTMT.get());
 	assert(res == SQLITE_DONE);
+
+	lmbBindInt64(L"HexCtrlFontHeight", lf.lfHeight);
+	lmbBindInt64(L"HexCtrlFontWidth", lf.lfWidth);
+	lmbBindInt64(L"HexCtrlFontWeight", lf.lfWeight);
+	lmbBindInt64(L"HexCtrlFontItalic", lf.lfItalic);
+	lmbBindInt64(L"HexCtrlFontUnderline", lf.lfUnderline);
+	lmbBindInt64(L"HexCtrlFontStrikeout", lf.lfStrikeOut);
+	lmbBindInt64(L"HexCtrlFontCharSet", lf.lfCharSet);
+	lmbBindInt64(L"HexCtrlFontPitchAndFamily", lf.lfPitchAndFamily);
+
+	//HexCtrl colors.
+	const auto& clrs = hSett.HexColors;
+	lmbBindInt64(L"HexCtrlClrFontCaption", clrs.clrFontCaption);
+	lmbBindInt64(L"HexCtrlClrFontHex", clrs.clrFontHex);
+	lmbBindInt64(L"HexCtrlClrFontText", clrs.clrFontText);
+	lmbBindInt64(L"HexCtrlClrFontOffset", clrs.clrFontOffset);
+	lmbBindInt64(L"HexCtrlClrFontSel", clrs.clrFontSel);
+	lmbBindInt64(L"HexCtrlClrFontDataInterp", clrs.clrFontDataInterp);
+	lmbBindInt64(L"HexCtrlClrFontInfoParam", clrs.clrFontInfoParam);
+	lmbBindInt64(L"HexCtrlClrFontInfoData", clrs.clrFontInfoData);
+	lmbBindInt64(L"HexCtrlClrFontCaret", clrs.clrFontCaret);
+	lmbBindInt64(L"HexCtrlClrFontBkm", clrs.clrFontBkm);
+	lmbBindInt64(L"HexCtrlClrBk", clrs.clrBk);
+	lmbBindInt64(L"HexCtrlClrBkHex", clrs.clrBkHex);
+	lmbBindInt64(L"HexCtrlClrBkText", clrs.clrBkText);
+	lmbBindInt64(L"HexCtrlClrBkOffset", clrs.clrBkOffset);
+	lmbBindInt64(L"HexCtrlClrBkSel", clrs.clrBkSel);
+	lmbBindInt64(L"HexCtrlClrBkDataInterp", clrs.clrBkDataInterp);
+	lmbBindInt64(L"HexCtrlClrBkInfoBar", clrs.clrBkInfoBar);
+	lmbBindInt64(L"HexCtrlClrBkCaret", clrs.clrBkCaret);
+	lmbBindInt64(L"HexCtrlClrBkCaretSel", clrs.clrBkCaretSel);
+	lmbBindInt64(L"HexCtrlClrBkBkm", clrs.clrBkBkm);
+	lmbBindInt64(L"HexCtrlClrLinesMain", clrs.clrLinesMain);
+	lmbBindInt64(L"HexCtrlClrLinesTempl", clrs.clrLinesTempl);
+	lmbBindInt64(L"HexCtrlClrScrollBar", clrs.clrScrollBar);
+	lmbBindInt64(L"HexCtrlClrScrollThumb", clrs.clrScrollThumb);
+	lmbBindInt64(L"HexCtrlClrScrollArrow", clrs.clrScrollArrow);
 }
 
 void CAppSettings::DBSaveLastOpenFiles(sqlite3* pDB, SpnDataOpen spnDataOpen) {
@@ -1213,17 +1132,4 @@ void CAppSettings::DBSaveTemplAppliedForFileID(sqlite3* pDB, std::int64_t i64Fil
 		res = sqlite3_step(pSTMT.get());
 		assert(res == SQLITE_DONE);
 	}
-}
-
-auto CAppSettings::DWORD2PaneStatus(DWORD dw)->PANESTATUS {
-	const std::bitset<32> bsPS(dw);
-	return { .fVisible { bsPS.test(0) }, .fActive { bsPS.test(1) } };
-}
-
-auto CAppSettings::PaneStatus2DWORD(PANESTATUS ps)->DWORD {
-	std::bitset<32> bs;
-	bs[0] = ps.fVisible;
-	bs[1] = ps.fActive;
-
-	return bs.to_ulong();
 }

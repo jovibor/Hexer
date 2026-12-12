@@ -73,13 +73,13 @@ auto CHexerView::GetHexCtrl()const->HEXCTRL::IHexCtrl* {
 	return &*m_pHexCtrl;
 }
 
-auto CHexerView::GetHWNDForPane(UINT uPaneID)->HWND {
+auto CHexerView::GetHWNDForPane(UINT u32PaneID)->HWND {
 	//If Pane with HexCtrl's dialog inside.
-	if (const auto optDlg = ut::GetEHexWndFromPaneID(uPaneID); optDlg) {
+	if (const auto optDlg = ut::GetEHexWndFromPaneID(u32PaneID); optDlg) {
 		const auto hWnd = GetHexCtrl()->GetWndHandle(*optDlg);
-		if (!IsPaneAlreadyLaunch(uPaneID)) {
-			SetPaneAlreadyLaunch(uPaneID);
-			UpdateHexCtrlDlgData(uPaneID);
+		if (!IsPaneAlreadyLaunch(u32PaneID)) {
+			SetPaneAlreadyLaunch(u32PaneID);
+			UpdateHexCtrlDlgData(u32PaneID);
 			GetHexCtrl()->SetDlgProperties(*optDlg, HEXCTRL::HEXCTRL_FLAG_DLG_NOESC);
 		}
 
@@ -192,7 +192,7 @@ void CHexerView::HexCtrlSetData(bool fAdjust) {
 void CHexerView::HexCtrlUpdateIcons() {
 	using enum HEXCTRL::EHexMenuItem;
 	const auto pHex = GetHexCtrl();
-	const auto& sett = theApp.GetAppSettings();
+	auto& sett = theApp.GetAppSettings();
 
 	MENUITEMINFOW mii { .cbSize { sizeof(MENUITEMINFOW) }, .fMask { MIIM_BITMAP } };
 	mii.hbmpItem = sett.GetIconDataForCmd(IDM_FIND_SEARCH)->hBmp;
@@ -212,8 +212,8 @@ void CHexerView::HexCtrlUpdateIcons() {
 	pHex->SetMenuItem(IDM_APPEAR_CHOOSEFONT, mii);
 }
 
-bool CHexerView::IsPaneAlreadyLaunch(UINT uPaneID)const {
-	switch (uPaneID) {
+bool CHexerView::IsPaneAlreadyLaunch(UINT u32PaneID)const {
+	switch (u32PaneID) {
 	case IDC_PANE_BKMMGR:
 		return m_fIsAlreadyLaunchDlgBkmMgr;
 	case IDC_PANE_DATAINTERP:
@@ -293,22 +293,22 @@ void CHexerView::OnFindSearch() {
 }
 
 void CHexerView::OnHexCtrlDLG(NMHDR* pNMHDR, LRESULT* /*pResult*/) {
-	UINT uPaneID;
+	UINT u32PaneID;
 	switch (pNMHDR->code) {
 	case HEXCTRL::HEXCTRL_MSG_DLGBKMMGR:
-		uPaneID = IDC_PANE_BKMMGR;
+		u32PaneID = IDC_PANE_BKMMGR;
 		break;
 	case HEXCTRL::HEXCTRL_MSG_DLGDATAINTERP:
-		uPaneID = IDC_PANE_DATAINTERP;
+		u32PaneID = IDC_PANE_DATAINTERP;
 		break;
 	case HEXCTRL::HEXCTRL_MSG_DLGTEMPLMGR:
-		uPaneID = IDC_PANE_TEMPLMGR;
+		u32PaneID = IDC_PANE_TEMPLMGR;
 		break;
 	default:
 		return;
 	}
 
-	GetMainFrame()->ShowPane(uPaneID, true, true);
+	GetMainFrame()->ShowPane(u32PaneID, true, true);
 }
 
 void CHexerView::OnHexCtrlSetData(NMHDR* /*pNMHDR*/, LRESULT* /*pResult*/) {
@@ -318,8 +318,8 @@ void CHexerView::OnHexCtrlSetData(NMHDR* /*pNMHDR*/, LRESULT* /*pResult*/) {
 }
 
 void CHexerView::OnHexCtrlSetFont(NMHDR* /*pNMHDR*/, LRESULT* /*pResult*/) {
-	theApp.GetAppSettings().GetHexCtrlSettings().stLogFont = GetHexCtrl()->GetFont();
-	theApp.GetAppSettings().GetHexCtrlSettings().stClrs = GetHexCtrl()->GetColors(); //Because font color could be changed.
+	theApp.GetAppSettings().GetHexCtrlSettings().LogFont = GetHexCtrl()->GetFont();
+	theApp.GetAppSettings().GetHexCtrlSettings().HexColors = GetHexCtrl()->GetColors(); //Because font color could be changed.
 }
 
 void CHexerView::OnInitialUpdate() {
@@ -328,16 +328,16 @@ void CHexerView::OnInitialUpdate() {
 	GetChildFrame()->SetHexerView(this);
 	const auto pDoc = GetDocument();
 	const auto pHex = GetHexCtrl();
-	const auto& HexSett = theApp.GetAppSettings().GetHexCtrlSettings();
-	pHex->Create({ .hWndParent { m_hWnd }, .pColors { &HexSett.stClrs }, .pLogFont { &HexSett.stLogFont },
-		.uID { IDC_HEXCTRL_MAIN }, .dwStyle { WS_VISIBLE | WS_CHILD }, .dwCapacity { HexSett.dwCapacity },
-		.dwGroupSize { HexSett.dwGroupSize }, .flScrollRatio { HexSett.flScrollRatio },
-		.fScrollLines { HexSett.fScrollLines }, .fInfoBar { HexSett.fInfoBar }, .fOffsetHex { HexSett.fOffsetHex } });
-	pHex->SetCharsExtraSpace(HexSett.dwCharsExtraSpace);
-	pHex->SetDateInfo(HexSett.dwDateFormat, HexSett.wchDateSepar);
-	pHex->SetPageSize(pDoc->IsProcess() ? pDoc->GetMemPageSize() : HexSett.dwPageSize);
-	pHex->SetUnprintableChar(HexSett.wchUnprintable);
-	pHex->SetHexCharsCase(HexSett.fHexCharsCaseUpper);
+	const auto& sett = theApp.GetAppSettings().GetHexCtrlSettings();
+	pHex->Create({ .hWndParent { m_hWnd }, .pColors { &sett.HexColors }, .pLogFont { &sett.LogFont },
+		.uID { IDC_HEXCTRL_MAIN }, .dwStyle { WS_VISIBLE | WS_CHILD }, .dwCapacity { sett.dwCapacity },
+		.dwGroupSize { sett.dwGroupSize }, .flScrollRatio { sett.flScrollRatio },
+		.fScrollLines { sett.fScrollLines }, .fInfoBar { sett.fInfoBar }, .fOffsetHex { sett.fOffsetHex } });
+	pHex->SetCharsExtraSpace(sett.dwCharsExtraSpace);
+	pHex->SetDateInfo(sett.dwDateFormat, sett.wchDateSepar);
+	pHex->SetPageSize(pDoc->IsProcess() ? pDoc->GetMemPageSize() : sett.dwPageSize);
+	pHex->SetUnprintableChar(sett.wchUnprintable);
+	pHex->SetHexCharsCase(sett.fHexCharsCaseUpper);
 
 	for (const auto& wstr : theApp.GetAppSettings().GetHexCtrlTemplFiles()) {
 		pHex->GetTemplates()->AddTemplateFile(wstr.data());
@@ -359,21 +359,24 @@ void CHexerView::OnSize(UINT nType, int cx, int cy) {
 
 void CHexerView::OnUpdate(CView* /*pSender*/, LPARAM lHint, CObject* /*pHint*/) {
 	if (lHint == ut::WM_APP_SETTINGS_CHANGED) {
-		const auto& HexSett = theApp.GetAppSettings().GetHexCtrlSettings();
+		const auto& sett = theApp.GetAppSettings().GetHexCtrlSettings();
 		const auto pHex = GetHexCtrl();
 		pHex->SetRedraw(false);
-		pHex->SetCapacity(HexSett.dwCapacity);
-		pHex->SetGroupSize(HexSett.dwGroupSize);
-		pHex->SetPageSize(HexSett.dwPageSize);
-		pHex->SetUnprintableChar(HexSett.wchUnprintable);
-		pHex->SetDateInfo(HexSett.dwDateFormat, HexSett.wchDateSepar);
-		pHex->SetScrollRatio(HexSett.flScrollRatio, HexSett.fScrollLines);
-		pHex->ShowInfoBar(HexSett.fInfoBar);
-		pHex->SetOffsetMode(HexSett.fOffsetHex);
-		pHex->SetHexCharsCase(HexSett.fHexCharsCaseUpper);
-		pHex->SetCharsExtraSpace(HexSett.dwCharsExtraSpace);
-		pHex->SetFont(HexSett.stLogFont);
-		pHex->SetColors(HexSett.stClrs);
+		pHex->SetCapacity(sett.dwCapacity);
+		pHex->SetGroupSize(sett.dwGroupSize);
+		pHex->SetPageSize(sett.dwPageSize);
+		pHex->SetUnprintableChar(sett.wchUnprintable);
+		pHex->SetDateInfo(sett.dwDateFormat, sett.wchDateSepar);
+		pHex->SetScrollRatio(sett.flScrollRatio, sett.fScrollLines);
+		pHex->ShowInfoBar(sett.fInfoBar);
+		pHex->SetOffsetMode(sett.fOffsetHex);
+		pHex->SetHexCharsCase(sett.fHexCharsCaseUpper);
+		pHex->SetCharsExtraSpace(sett.dwCharsExtraSpace);
+
+		//Set the colors first, then font. The sequence is important because of
+		//the OnHexCtrlSetFont subsequent call where colors can be defaulted back.
+		pHex->SetColors(sett.HexColors);
+		pHex->SetFont(sett.LogFont);
 		pHex->SetRedraw(true);
 		pHex->Redraw();
 	}
@@ -477,8 +480,8 @@ void CHexerView::OnViewProcMemory() {
 	m_dlgProcMem.ShowWindow(m_dlgProcMem.IsWindowVisible() ? SW_HIDE : SW_SHOW);
 }
 
-void CHexerView::SetPaneAlreadyLaunch(UINT uPaneID) {
-	switch (uPaneID) {
+void CHexerView::SetPaneAlreadyLaunch(UINT u32PaneID) {
+	switch (u32PaneID) {
 	case IDC_PANE_BKMMGR:
 		m_fIsAlreadyLaunchDlgBkmMgr = true;
 		break;
@@ -504,18 +507,23 @@ void CHexerView::SaveDataToDisk() {
 void CHexerView::UpdateDlgBkmMgr()const {
 	using enum HEXCTRL::EHexWnd;
 	using enum HEXCTRL::EHexDlgItem;
+	const auto pPS = theApp.GetAppSettings().GetPaneSettings(IDC_PANE_BKMMGR);
+	if (pPS == nullptr) {
+		return;
+	}
+
 	const auto pHex = GetHexCtrl();
-	const auto u64Data = theApp.GetAppSettings().GetPaneData(IDC_PANE_BKMMGR);
+	const auto u64Data = pPS->u64Data;
 
 	const auto hWndHex = pHex->GetDlgItemHandle(BKMMGR_CHK_HEX);
 	const auto pBtnHex = static_cast<CButton*>(CWnd::FromHandle(hWndHex));
-	if (pBtnHex->GetCheck() != (u64Data & ut::HEXCTRL_FLAG_BKMMGR_HEX) > 0) {
+	if (pBtnHex->GetCheck() != ((u64Data & ut::HEXCTRL_FLAG_BKMMGR_HEX) > 0)) {
 		pBtnHex->SendMessageW(BM_CLICK);
 	}
 
 	const auto hWndTT = pHex->GetDlgItemHandle(BKMMGR_CHK_TT);
 	const auto pBtnTT = static_cast<CButton*>(CWnd::FromHandle(hWndTT));
-	if (pBtnTT->GetCheck() != (u64Data & ut::HEXCTRL_FLAG_BKMMGR_TT) > 0) {
+	if (pBtnTT->GetCheck() != ((u64Data & ut::HEXCTRL_FLAG_BKMMGR_TT) > 0)) {
 		pBtnTT->SendMessageW(BM_CLICK);
 	}
 }
@@ -523,18 +531,23 @@ void CHexerView::UpdateDlgBkmMgr()const {
 void CHexerView::UpdateDlgDataInterp()const {
 	using enum HEXCTRL::EHexWnd;
 	using enum HEXCTRL::EHexDlgItem;
+	const auto pPS = theApp.GetAppSettings().GetPaneSettings(IDC_PANE_DATAINTERP);
+	if (pPS == nullptr) {
+		return;
+	}
+
 	const auto pHex = GetHexCtrl();
-	const auto u64Data = theApp.GetAppSettings().GetPaneData(IDC_PANE_DATAINTERP);
+	const auto u64Data = pPS->u64Data;
 
 	const auto hWndHex = pHex->GetDlgItemHandle(DATAINTERP_CHK_HEX);
 	const auto pBtnHex = static_cast<CButton*>(CWnd::FromHandle(hWndHex));
-	if (pBtnHex->GetCheck() != (u64Data & ut::HEXCTRL_FLAG_DATAINTERP_HEX) > 0) {
+	if (pBtnHex->GetCheck() != ((u64Data & ut::HEXCTRL_FLAG_DATAINTERP_HEX) > 0)) {
 		pBtnHex->SendMessageW(BM_CLICK);
 	}
 
 	const auto hWndBE = pHex->GetDlgItemHandle(DATAINTERP_CHK_BE);
 	const auto pBtnBE = static_cast<CButton*>(CWnd::FromHandle(hWndBE));
-	if (pBtnBE->GetCheck() != (u64Data & ut::HEXCTRL_FLAG_DATAINTERP_BE) > 0) {
+	if (pBtnBE->GetCheck() != ((u64Data & ut::HEXCTRL_FLAG_DATAINTERP_BE) > 0)) {
 		pBtnBE->SendMessageW(BM_CLICK);
 	}
 }
@@ -546,43 +559,48 @@ void CHexerView::UpdateDlgSearch()const { }
 void CHexerView::UpdateDlgTemplMgr()const {
 	using enum HEXCTRL::EHexWnd;
 	using enum HEXCTRL::EHexDlgItem;
+	const auto pPS = theApp.GetAppSettings().GetPaneSettings(IDC_PANE_TEMPLMGR);
+	if (pPS == nullptr) {
+		return;
+	}
+
 	const auto pHex = GetHexCtrl();
-	const auto u64Data = theApp.GetAppSettings().GetPaneData(IDC_PANE_TEMPLMGR);
+	const auto u64Data = pPS->u64Data;
 
 	const auto hWndMin = pHex->GetDlgItemHandle(TEMPLMGR_CHK_MIN);
 	const auto pBtnMin = static_cast<CButton*>(CWnd::FromHandle(hWndMin));
-	if (pBtnMin->GetCheck() != (u64Data & ut::HEXCTRL_FLAG_TEMPLMGR_MIN) > 0) {
+	if (pBtnMin->GetCheck() != ((u64Data & ut::HEXCTRL_FLAG_TEMPLMGR_MIN) > 0)) {
 		pBtnMin->SendMessageW(BM_CLICK);
 	}
 
 	const auto hWndHex = pHex->GetDlgItemHandle(TEMPLMGR_CHK_HEX);
 	const auto pBtnHex = static_cast<CButton*>(CWnd::FromHandle(hWndHex));
-	if (pBtnHex->GetCheck() != (u64Data & ut::HEXCTRL_FLAG_TEMPLMGR_HEX) > 0) {
+	if (pBtnHex->GetCheck() != ((u64Data & ut::HEXCTRL_FLAG_TEMPLMGR_HEX) > 0)) {
 		pBtnHex->SendMessageW(BM_CLICK);
 	}
 
 	const auto hWndTT = pHex->GetDlgItemHandle(TEMPLMGR_CHK_TT);
 	const auto pBtnTT = static_cast<CButton*>(CWnd::FromHandle(hWndTT));
-	if (pBtnTT->GetCheck() != (u64Data & ut::HEXCTRL_FLAG_TEMPLMGR_TT) > 0) {
+	if (pBtnTT->GetCheck() != ((u64Data & ut::HEXCTRL_FLAG_TEMPLMGR_TT) > 0)) {
 		pBtnTT->SendMessageW(BM_CLICK);
 	}
 
 	const auto hWndHgl = pHex->GetDlgItemHandle(TEMPLMGR_CHK_HGL);
 	const auto pBtnHgl = static_cast<CButton*>(CWnd::FromHandle(hWndHgl));
-	if (pBtnHgl->GetCheck() != (u64Data & ut::HEXCTRL_FLAG_TEMPLMGR_HGL) > 0) {
+	if (pBtnHgl->GetCheck() != ((u64Data & ut::HEXCTRL_FLAG_TEMPLMGR_HGL) > 0)) {
 		pBtnHgl->SendMessageW(BM_CLICK);
 	}
 
 	const auto hWndSwap = pHex->GetDlgItemHandle(TEMPLMGR_CHK_SWAP);
 	const auto pBtnSwap = static_cast<CButton*>(CWnd::FromHandle(hWndSwap));
-	if (pBtnSwap->GetCheck() != (u64Data & ut::HEXCTRL_FLAG_TEMPLMGR_SWAP) > 0) {
+	if (pBtnSwap->GetCheck() != ((u64Data & ut::HEXCTRL_FLAG_TEMPLMGR_SWAP) > 0)) {
 		pBtnSwap->SendMessageW(BM_CLICK);
 	}
 }
 
-void CHexerView::UpdateHexCtrlDlgData(UINT uPaneID)const {
+void CHexerView::UpdateHexCtrlDlgData(UINT u32PaneID)const {
 	using enum HEXCTRL::EHexWnd;
-	switch (*ut::GetEHexWndFromPaneID(uPaneID)) {
+	switch (*ut::GetEHexWndFromPaneID(u32PaneID)) {
 	case DLG_BKMMGR:
 		UpdateDlgBkmMgr();
 		break;

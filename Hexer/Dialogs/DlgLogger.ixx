@@ -113,7 +113,7 @@ BOOL CDlgLogger::OnInitDialog() {
 	m_stImgList.Add(static_cast<HICON>(LoadImageW(nullptr, IDI_ERROR, IMAGE_ICON, 0, 0, LR_SHARED)));
 	m_stImgList.Add(static_cast<HICON>(LoadImageW(nullptr, IDI_WARNING, IMAGE_ICON, 0, 0, LR_SHARED)));
 	m_stImgList.Add(static_cast<HICON>(LoadImageW(nullptr, IDI_INFORMATION, IMAGE_ICON, 0, 0, LR_SHARED)));
-	m_List.SetImageList(m_stImgList, LVSIL_NORMAL);
+	m_List.SetImageList(m_stImgList, LVSIL_SMALL);
 	m_List.SetItemCountEx(static_cast<int>(m_vecData.size()), LVSICF_NOSCROLL); //m_vecData can already have data.
 
 	if (const auto pLayout = GetDynamicLayout()) {

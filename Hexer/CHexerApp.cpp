@@ -319,6 +319,7 @@ BOOL CHexerApp::InitInstance() {
 	CloseHandle(hToken);
 
 	EnableTaskbarInteraction(FALSE);
+	EnableLoadWindowPlacement(FALSE);
 	SetRegistryKey(ut::GetAppName().data());
 	InitTooltipManager();
 
@@ -347,11 +348,24 @@ BOOL CHexerApp::InitInstance() {
 	ChangeWindowMessageFilter(0x0049, MSGFLT_ADD);
 	DragAcceptFiles(m_pMainWnd->m_hWnd, TRUE);
 
+	//Restore main window position, size, and maximized state from SQLite.
+	auto wp = GetAppSettings().GetGeneralSettings().MainWndPlacement;
+	const CRect rcSaved(wp.rcNormalPosition);
+	if (!rcSaved.IsRectEmpty() && ::MonitorFromRect(&wp.rcNormalPosition, MONITOR_DEFAULTTONULL) != nullptr) {
+		if (wp.showCmd != SW_SHOWMAXIMIZED) {
+			wp.showCmd = SW_SHOWNORMAL;
+		}
+		m_pMainWnd->SetWindowPlacement(&wp);
+	}
+	else {
+		m_pMainWnd->ShowWindow(SW_SHOW);
+	}
+
 	//First we process App's startup options, only then ProcessShellCommand.
 	//So that if we restore Last Opened Files and at the same time it was a file drop
-	//on a shortcut, the file dropped will de opened in the last tab.
-	const auto& refGeneral = GetAppSettings().GetGeneralSettings();
-	switch (refGeneral.eOnStartup) {
+	//on a shortcut, the file dropped will be opened in the last tab.
+	const auto& gSett = GetAppSettings().GetGeneralSettings();
+	switch (gSett.eOnStartup) {
 	case CAppSettings::EOnStartup::DO_NOTHING:
 		break;
 	case CAppSettings::EOnStartup::SHOW_NEW_FILE:
@@ -387,11 +401,10 @@ BOOL CHexerApp::InitInstance() {
 		return FALSE;
 	}
 
-	if (hMutex) {
+	if (hMutex != nullptr) {
 		::ReleaseMutex(hMutex);
 	}
 
-	m_pMainWnd->ShowWindow(SW_SHOW);
 	m_fMainAppInSingleAppMode = true;
 
 	return TRUE;
@@ -439,4 +452,16 @@ void CHexerApp::OnFileRFL(UINT uID) {
 void CHexerApp::OnToolsSettings() {
 	CDlgSettings dlg;
 	dlg.DoModal(m_stAppSettings);
+}
+
+BOOL CHexerApp::LoadState(LPCTSTR, CFrameImpl*) {
+	return TRUE;
+}
+
+BOOL CHexerApp::SaveState(LPCTSTR, CFrameImpl*) {
+	return TRUE;
+}
+
+BOOL CHexerApp::StoreWindowPlacement(const CRect&, int, int) {
+	return TRUE;
 }

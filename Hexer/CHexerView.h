@@ -19,7 +19,7 @@ public:
 	[[nodiscard]] auto GetDlgProcMemory()const -> HWND;
 	[[nodiscard]] auto GetDocument()const -> CHexerDoc*;
 	[[nodiscard]] auto GetHexCtrl()const -> HEXCTRL::IHexCtrl*;
-	[[nodiscard]] auto GetHWNDForPane(UINT uPaneID) -> HWND;
+	[[nodiscard]] auto GetHWNDForPane(UINT u32PaneID) -> HWND;
 	[[nodiscard]] bool OnBeforeClose();
 private:
 	void ChangeDataAccessMode(ut::DATAACCESS stDAC);
@@ -32,7 +32,7 @@ private:
 	void HexCtrlSaveTemplApplied();
 	void HexCtrlSetData(bool fAdjust = false);
 	void HexCtrlUpdateIcons();
-	[[nodiscard]] bool IsPaneAlreadyLaunch(UINT uPaneID)const;
+	[[nodiscard]] bool IsPaneAlreadyLaunch(UINT u32PaneID)const;
 	void OnActivateView(BOOL bActivate, CView* pActivateView, CView* pDeactiveView)override;
 	afx_msg void OnDataAccessRO();
 	afx_msg void OnDataAccessRWSAFE();
@@ -65,14 +65,14 @@ private:
 	afx_msg void OnUpdateFindSearch(CCmdUI* pCmdUI);
 	afx_msg void OnUpdateProcMemory(CCmdUI* pCmdUI);
 	afx_msg void OnViewProcMemory();
-	void SetPaneAlreadyLaunch(UINT uPaneID);
+	void SetPaneAlreadyLaunch(UINT u32PaneID);
 	void SaveDataToDisk();
 	void UpdateDlgBkmMgr()const;
 	void UpdateDlgDataInterp()const;
 	void UpdateDlgModify()const;
 	void UpdateDlgSearch()const;
 	void UpdateDlgTemplMgr()const;
-	void UpdateHexCtrlDlgData(UINT uPaneID)const;
+	void UpdateHexCtrlDlgData(UINT u32PaneID)const;
 	DECLARE_DYNCREATE(CHexerView);
 	DECLARE_MESSAGE_MAP();
 private:
